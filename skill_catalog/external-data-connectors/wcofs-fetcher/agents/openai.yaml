@@ -1,0 +1,4 @@
+interface:
+  display_name: "WCOFS Fetcher"
+  short_description: "Fetch historical WCOFS temperature and salinity"
+  default_prompt: "Use $wcofs-fetcher to inventory and acquire bounded NOAA WCOFS native nowcast T/S fields, preserving masks, clocks, physical vertical coordinates and source provenance."

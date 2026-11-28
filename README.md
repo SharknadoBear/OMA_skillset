@@ -192,6 +192,7 @@ under `skill_catalog/external-data-connectors/`:
 | --- | --- | --- |
 | `era5-fetcher` | CDS ERA5 hourly 10 m wind and mean sea-level pressure, bounded by a geographic box or ADCIRC mesh | Python 3.11.9; frozen requirements; offline `scripts/selftest_era5.py --output REPORT.json` |
 | `glorys-fetcher` | Copernicus GLORYS12 daily/monthly ocean fields, including water level, potential temperature, salinity and horizontal currents | Python 3.11; Copernicus Marine Toolbox 2.5.0 and frozen requirements; offline `scripts/selftest_glorys.py` |
+| `wcofs-fetcher` | NOAA historical WCOFS native three-hourly nowcast temperature, salinity and sea level, with ROMS physical depths and masks | Python 3.11+; NumPy/netCDF4; offline `scripts/selftest_wcofs.py` and live seasonal scalar samples |
 | `noaa-ww3-fetcher` | NOAA historical `multi_1` WAVEWATCH III monthly gridded fields and selected-station directional spectra | Python 3.10+ with requests, NumPy, rasterio/GDAL and netCDF4; local-fixture `scripts/test_fetcher.py` |
 
 Each package preserves bounded requests, source provenance, verified resume/cache
