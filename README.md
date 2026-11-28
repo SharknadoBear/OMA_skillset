@@ -4,11 +4,27 @@ This folder is the planning and staging area for the OMA coastal modeling skills
 active high-level structure is `skill_catalog/`, which organizes future skills
 by capability family rather than by the older broad project-stage folders.
 
+## End-to-end FVCOM workflows
+
+The `fvcom-simulation` skill takes a coastal modeling question from mesh and forcing preparation through an FVCOM build, spin-up, execution on Kestrel or Perlmutter, and comparison with observations. Six scenarios are available in the catalog. Choose the mode according to which processes drive circulation and whether temperature or salinity contributes to density. [Simulation skill](skill_catalog/simulation-meta/fvcom-simulation/SKILL.md) · [Request format](skill_catalog/simulation-meta/fvcom-simulation/references/simulation_request_v1.md)
+
+| Scientific question | Scenario setting | Forcing and diagnostics |
+| --- | --- | --- |
+| How does the tide propagate through a bay or estuary? | `barotropic_tide` | Drive the open boundary with TPXO tidal elevations. Compare water levels, constituent amplitudes and phases with NOAA gauges, and depth-mean currents with suitable profiler observations. [Tidal validation](skill_catalog/visual-analysis/fvcom-tidal-validation/SKILL.md) |
+| How does river discharge change water levels and transport? | `barotropic-tide-river` | Add observed freshwater discharge and compare with a tide-only control. The Columbia test distributes flow across 19 receiving nodes and checks downstream section transport and upstream water storage. [Tide and river](skill_catalog/simulation-meta/fvcom-simulation/references/barotropic_tide_river.md) |
+| How does weather modify the tide? | `barotropic-tide-wind` | Apply surface wind stress and atmospheric pressure, offshore sea-level anomalies, and an inverse-barometer correction at the boundary. Compare total and subtidal water levels. [Tide and weather](skill_catalog/simulation-meta/fvcom-simulation/references/barotropic_tide_wind.md) |
+| How do weather and river flow interact in a tidal estuary? | `barotropic-tide-wind-river` | Compare tide alone, tide plus river, tide plus weather, and all three together. The four Columbia runs used the same mesh and 28-day window on Kestrel. The combined case also completed a 24-hour Perlmutter pilot. [Four-case comparison](skill_catalog/simulation-meta/fvcom-simulation/references/barotropic_tide_wind_river.md) · [Cross-site pilot](skill_catalog/simulation-meta/fvcom-simulation/references/perlmutter_columbia_pilot.md) |
+| How do surface heat exchange, wind and rivers shape lake stratification? | `baroclinic-temperature-wind-river` | Initialize freshwater temperature from a 3-D NOAA nowcast. Check heat and water budgets, buoy temperatures and satellite lake-surface temperatures. Two corrected Lake Superior test days passed the freezing checks. The July hindcast still needs a qualified spin-up. [Lake workflow](skill_catalog/simulation-meta/fvcom-simulation/references/lake_superior_baroclinic.md) · [Temperature tests](skill_catalog/simulation-meta/fvcom-simulation/references/lake_superior_202506/subzero_temperature.md) |
+| How far does salt penetrate upstream under tides, weather and freshwater inflow? | `baroclinic-salinity-tide-wind-river` | Hold temperature fixed and prescribe ocean and river salinity. The 24-hour Columbia pilot compared stratification at two SATURN-03 intake depths and channel salt-front distances against NOAA’s Salish Sea and Columbia River Operational Forecast System (SSCOFS). [Estuarine salinity workflow and results](skill_catalog/simulation-meta/fvcom-simulation/references/columbia_baroclinic_salinity.md) |
+
+**Regional ocean pilot, in development.** A seventh mode, `baroclinic-temperature-salinity-tide-wind`, ran for 24 hours around the main Hawaiian Islands on Perlmutter. It used a 3-D GLORYS12 initial state, offshore relaxation of temperature, salinity and currents, TPXO tides, subtidal water level, and ERA5 radiation, wind, pressure and precipitation. In the restart test, elevation and wet/dry masks agreed within tolerance, but localized temperature, salinity and current differences exceeded their limits. The September benchmark and release of this mode are on hold.
+
+FVCOM workflow development is paused through the end of 2026 as OMA shifts its focus to REMORA and other coastal models. A website bringing these end-to-end workflows together is under consideration.
+
 ## Catalog Layout
 
-- `simulation-meta/`: complete FVCOM workflow orchestration, build,
-  namelist, stability/run-control, and benchmark skills. `fvcom-simulation` is
-  the scriptless scenario router; specialist packages own all mechanics.
+- `simulation-meta/`: FVCOM scenario selection, build, namelist configuration,
+  stability tests, run control, benchmarking, and scenario-specific validation.
 - `external-data-connectors/`: source-specific data acquisition and conversion
   capabilities, such as the model-neutral `hycom-fetcher`, `argo-fetcher`, and the
   NCEI-first, era-routing `cfsv2-fetcher`/`cfsr-fetcher` pair and resilient
@@ -28,7 +44,7 @@ by capability family rather than by the older broad project-stage folders.
 - `memory-control/`: project-memory workflow skills, currently
   `brain-dumping` and `brain-refreshing`.
 - `workspace-bridging/`: skills that bridge local workspaces to Kestrel,
-  Expanse, Constance, and configured cloud VM execution environments, including
+  Perlmutter, Expanse, Constance, and configured cloud VM execution environments, including
   Codex and Copilot-facing variants where staged.
 - `visual-analysis/`: active structured-grid POM, staggered-grid ROMS, and
   sparse curvilinear EFDC map and movie post-processing, FVCOM tidal
@@ -211,11 +227,9 @@ and request reference for its exact scope and invocation.
   bridge workflow for multi-command sessions. It should be treated as the
   primary Kestrel access skill for controlled compile, transfer, job-monitoring,
   and compact-output retrieval tasks.
-- `simulation-meta/fvcom-simulation` is the scriptless parent workflow for
-  accepted-then-fresh tide-only and benchmark studies. Its sibling skills own
-  Kestrel build lineage, FVCOM 4.3.1 namelists, immutable stability attempts,
-  and rank/node Pareto analysis. `fvcom-common` was removed because it had no
-  skill entrypoint and duplicated the TPXO builder utilities byte-for-byte.
+- `simulation-meta/fvcom-simulation` coordinates the [FVCOM scenarios](#end-to-end-fvcom-workflows).
+  Its sibling skills record the executable and inputs used for each run, generate
+  FVCOM namelists, and compare MPI layouts using runtime and node-hours.
 - `workspace-bridging/perlmutter-hpc` uses native OpenSSH with a daily NERSC
   sshproxy certificate, a pinned host key, SHA-256 transfers, Slurm submission
   receipts and NERSC-specific Globus recovery.
