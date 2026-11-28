@@ -81,6 +81,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--expect-cor", type=float, default=None)
     parser.add_argument("--expect-obc-nodes", default=None, help="Comma separated expected OBC node ids")
     parser.add_argument("--expect-sig-levels", type=int, default=None)
+    parser.add_argument("--expect-sig-type", default="UNIFORM",
+                        choices=["UNIFORM", "GENERALIZED", "GEOMETRIC", "TANH", "USER"])
     parser.add_argument("--reference-dir", default=None)
     return parser
 
@@ -136,8 +138,8 @@ def main() -> int:
         sig_lines = read_lines(sig_path)
         if sig_lines[0] != f"NUMBER OF SIGMA LEVELS = {args.expect_sig_levels}":
             raise AssertionError("unexpected sigma level count")
-        if sig_lines[1] != "SIGMA COORDINATE TYPE = UNIFORM":
-            raise AssertionError("expected active UNIFORM sigma type")
+        if sig_lines[1] != f"SIGMA COORDINATE TYPE = {args.expect_sig_type}":
+            raise AssertionError(f"expected active {args.expect_sig_type} sigma type")
 
     if args.reference_dir:
         check_reference_shape(Path(args.reference_dir), out_dir, prefix)

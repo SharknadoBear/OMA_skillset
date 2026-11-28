@@ -42,8 +42,9 @@ class SimulatedCDS:
         names = {v[0]: v[1] for p in core.PRODUCTS.values() for v in p}
         for variable in request["variable"]:
             name = names[variable]
-            values = base + {"u10": 2, "v10": -3, "msl": 100000}.get(name, 0)
-            unit = {"msl": "Pa", "u10": "m s**-1", "v10": "m s**-1", "tp": "m"}.get(name, "J m**-2")
+            values = base + {"u10": 2, "v10": -3, "msl": 100000, "sp": 100005, "t2m": 300, "d2m": 295}.get(name, 0)
+            unit = {"msl": "Pa", "sp": "Pa", "t2m": "K", "d2m": "K", "lsm": "1",
+                    "u10": "m s**-1", "v10": "m s**-1", "tp": "m"}.get(name, "J m**-2")
             attrs = {"units": unit, "source_test": "synthetic"}
             if name in core.ACCUMULATED:
                 attrs.update(GRIB_stepType="accum", GRIB_paramId=core.ACCUMULATED[name])
@@ -120,12 +121,15 @@ class ERA5Tests(unittest.TestCase):
             self.assertEqual(len(chunk["request"]["day"]) * len(chunk["request"]["time"]), chunk["hours"])
 
     def test_heat_and_rain_midnight(self):
-        request = dict(self.request, products=self.request["products"] + ["surface_heat_and_precipitation"],
+        request = dict(self.request, products=self.request["products"] + ["surface_heat_and_precipitation", "ocean_bulk_weather", "land_sea_mask"],
                        start="2025-07-31T23:00:00Z", end="2025-08-01T01:00:00Z")
         root = self.prepare(request)
         self.assertTrue(core.run(root, SimulatedCDS())["health"]["pass_all"])
         for path in (root / "fields").glob("*.nc"):
             with xr.open_dataset(path) as ds:
+                for name in ("sp", "msl", "t2m", "d2m", "lsm"):
+                    self.assertIn(name, ds)
+                    self.assertNotIn("interval_seconds", ds[name].attrs)
                 for name in core.ACCUMULATED:
                     self.assertEqual(ds[name].attrs["interval_anchor"], "end")
                     self.assertEqual(ds[name].attrs["interval_seconds"], 3600)

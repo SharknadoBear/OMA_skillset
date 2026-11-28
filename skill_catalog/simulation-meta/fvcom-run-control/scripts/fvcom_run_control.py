@@ -13,6 +13,7 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Any
 import fvcom_lake as lake
+import fvcom_ocean as ocean
 
 
 from fvcom_profiles import (BAROTROPIC_MODES, COMBINED_MODE, FACTORIAL_PROFILE, PAIR_PROFILE, PAPER_PROFILE, SALINITY_MODE,
@@ -72,6 +73,9 @@ def write_json(path: Path, value: Any) -> None:
 def validate_request(req: dict[str, Any]) -> None:
     if req.get("schema") != "simulation_request_v1":
         raise ValueError("schema must be simulation_request_v1")
+    if req.get("mode")==ocean.MODE:
+        ocean.resolve(req)
+        return
     if req.get("mode")==SALINITY_MODE:
         if not str(req.get("case_id","")).strip(): raise ValueError("case_id is required")
         resolve_request(req)
@@ -115,18 +119,22 @@ def grid_order(policy: str = "accepted_then_fresh") -> list[str]:
     raise ValueError("unsupported grid policy")
 
 
-def project_layout(root: Path, mode: str = "barotropic_tide", policy: str = "accepted_then_fresh") -> list[Path]:
+def project_layout(root: Path, mode: str = "barotropic_tide", policy: str = "accepted_then_fresh",
+                   ocean_case: str | None = None) -> list[Path]:
     paths = [
         "forcing/shared_source",
         "run/build", "analysis/observations",
     ]
-    if mode in BAROTROPIC_MODES:
+    if mode == ocean.MODE:
+        paths += list(ocean.ROLE_ROOTS.values()) + ["initialization","validation","agents/00_lead"]
+    elif mode in BAROTROPIC_MODES:
         paths += list(BAROTROPIC_AGENT_ROOTS.values())
     elif mode == lake.MODE:
         paths += list(lake.ROLE_ROOTS.values())
     elif mode == SALINITY_MODE:
         paths += ["initialization","validation","forcing/ocean","forcing/river"]
-    for case in grid_order(policy):
+    for case in ([ocean_case] if mode == ocean.MODE else grid_order(policy)):
+        if not case: raise ValueError("ocean grid_case is required")
         paths += [
             f"gridding/{case}", f"forcing/{case}",
             f"input/{case}/base", f"input/{case}/attempts", f"input/{case}/final",
@@ -143,7 +151,7 @@ def init_project(request_path: Path, project: Path) -> dict[str, Any]:
     if request_copy.exists() and json.loads(request_copy.read_text(encoding="utf-8")) != req:
         raise FileExistsError("project already contains a different request.json")
     project.mkdir(parents=True, exist_ok=True)
-    for p in project_layout(project, req["mode"], req["grid_policy"]):
+    for p in project_layout(project, req["mode"], req["grid_policy"],req.get("grid_case")):
         p.mkdir(parents=True, exist_ok=True)
     write_json(request_copy, req)
     manifest = {
@@ -156,11 +164,13 @@ def init_project(request_path: Path, project: Path) -> dict[str, Any]:
         **({"execution_site":"perlmutter", "perlmutter_root":site_configuration(req)["project_dir"]}
            if execution_site(req) == "perlmutter" else {
                "kestrel_root": req.get("kestrel", {}).get("project_dir") or f"/scratch/yhuang168/FVCOM_Simulation/{req['case_id']}"}),
-        "grid_order": grid_order(req["grid_policy"]),
+        "grid_order": [req["grid_case"]] if req["mode"]==ocean.MODE else grid_order(req["grid_policy"]),
         "immutable_attempts": True,
         **({"profile": req["profile"]} if req.get("profile") else {}),
     }
-    if req["mode"] in BAROTROPIC_MODES:
+    if req["mode"]==ocean.MODE:
+        manifest["agent_layout"]={"schema":"fvcom_ocean_agent_layout_v1","role_roots":dict(ocean.ROLE_ROOTS)}
+    elif req["mode"] in BAROTROPIC_MODES:
         manifest["agent_layout"] = {
             "schema": "fvcom_barotropic_agent_layout_v1",
             "role_roots": dict(BAROTROPIC_AGENT_ROOTS),
@@ -255,7 +265,8 @@ def record_command(project: Path, kind: str, command: str, status: str,
     return entry
 
 
-def evaluate_preparation_join(manifest_paths: list[Path], *, lake_case: bool = False) -> dict[str, Any]:
+def evaluate_preparation_join(manifest_paths: list[Path], *, lake_case: bool = False, ocean_case: bool = False,
+                              verify_under: Path | None = None) -> dict[str, Any]:
     """Validate the common manifest envelope for the three initial workers."""
     if len(manifest_paths) != 3:
         raise ValueError(f"preparation join requires exactly three worker manifests; found {len(manifest_paths)}")
@@ -268,8 +279,10 @@ def evaluate_preparation_join(manifest_paths: list[Path], *, lake_case: bool = F
     role_aliases = {"grid": "grid", "grid_preconfiguration": "grid", "tpxo": "tpxo",
                     "tpxo_forcing": "tpxo", "configuration_build": "configuration_build",
                     "namelist_build": "configuration_build"}
-    if lake_case:
+    if lake_case or ocean_case:
         role_aliases["forcing_initialization"]="forcing_initialization"
+    if ocean_case:
+        role_aliases.update(tpxo="forcing_initialization", tpxo_forcing="forcing_initialization")
     for path in manifest_paths:
         value = json.loads(path.read_text(encoding="utf-8"))
         missing = sorted(required - set(value))
@@ -290,6 +303,17 @@ def evaluate_preparation_join(manifest_paths: list[Path], *, lake_case: bool = F
             digest = str(digest_value).lower()
             if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
                 raise ValueError(f"{path} hash {logical_name} is not a SHA-256 digest")
+        verified = 0
+        if verify_under is not None and value["status"] == "ready":
+            artifacts = value.get("artifacts", {})
+            if not isinstance(artifacts, dict) or artifacts.keys() != value["hashes"].keys():
+                raise ValueError(f"{path} must identify one study file for each hash")
+            root = verify_under.resolve()
+            for name, relative in artifacts.items():
+                source = (root / relative).resolve()
+                if not source.is_relative_to(root) or not source.is_file() or sha256(source) != value["hashes"][name].lower():
+                    raise ValueError(f"{path} artifact {name} differs from its study file")
+                verified += 1
         tokens.append(token)
         workers.append({
             "manifest": str(path), "manifest_sha256": sha256(path),
@@ -297,10 +321,11 @@ def evaluate_preparation_join(manifest_paths: list[Path], *, lake_case: bool = F
             "worker": role,
             "status": value["status"], "hash_count": len(value["hashes"]),
             "blocking_reasons": value["blocking_reasons"], "resume_token": token,
+            **({"verified_study_files":verified} if verify_under is not None else {}),
         })
     if len(set(tokens)) != len(tokens):
         raise ValueError("initial-worker resume tokens must be unique")
-    expected_roles={"grid","forcing_initialization" if lake_case else "tpxo","configuration_build"}
+    expected_roles={"grid","forcing_initialization" if lake_case or ocean_case else "tpxo","configuration_build"}
     if {x["worker"] for x in workers} != expected_roles:
         raise ValueError("preparation requires one manifest for each of "+", ".join(sorted(expected_roles)))
     not_ready = [item for item in workers if item["status"] != "ready" or item["hash_count"] == 0 or item["blocking_reasons"]]
@@ -1195,6 +1220,16 @@ def build_parser() -> argparse.ArgumentParser:
     q=sub.add_parser("salinity-audit",help="Audit the closed Columbia estuary salinity reader or 24-hour pilot")
     for name in ("attempt","inputs","output"):
         q.add_argument("--"+name,type=Path,required=True)
+    q=sub.add_parser("ocean-attempt",help="Freeze a spherical ocean reader, rest experiment or forced stage")
+    for name in ("project","binding","inputs","namelist"):
+        q.add_argument("--"+name,type=Path,required=True)
+    q.add_argument("--case-name",required=True)
+    q.add_argument("--stage",choices=ocean.STAGES,required=True)
+    q.add_argument("--label",help="scientific stage label, e.g. benchmark_128_r1")
+    q.add_argument("--qos",choices=("debug","regular"),required=True)
+    q.add_argument("--nodes",type=int,required=True)
+    q.add_argument("--ranks",type=int,required=True)
+    q.add_argument("--walltime",required=True)
     q=sub.add_parser("salinity-attempt",help="Freeze a Columbia estuary salinity reader or 24-hour pilot")
     for name in ("project","build","inputs","namelist"):
         q.add_argument("--"+name,type=Path,required=True)
@@ -1249,6 +1284,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--artifact", action="append", default=[])
     q = sub.add_parser("join")
     q.add_argument("--project", help="Resolve the preparation roles from this initialized study")
+    q.add_argument("--verify-files", action="store_true", help="Recompute every ready worker's declared study-file digest")
     q.add_argument("--manifest", action="append", required=True); q.add_argument("--output", required=True)
     q = sub.add_parser("report"); q.add_argument("--project", required=True)
     return p
@@ -1269,6 +1305,9 @@ def main() -> int:
         result = stability_plan(load_data(Path(args.controls))); write_json(Path(args.output), result)
     elif args.command == "attempt":
         result = create_attempt(args)
+    elif args.command == "ocean-attempt":
+        from fvcom_ocean_attempt import materialize
+        result=materialize(args)
     elif args.command == "salinity-attempt":
         from fvcom_salinity import prepare
         result = prepare(args)
@@ -1288,8 +1327,13 @@ def main() -> int:
     elif args.command == "record":
         result = record_command(Path(args.project), args.kind, args.command_text, args.status, args.artifact)
     elif args.command == "join":
-        is_lake=bool(args.project and load_data(Path(args.project)/"request.json")["mode"]==lake.MODE)
-        result = evaluate_preparation_join([Path(path) for path in args.manifest],lake_case=is_lake); write_json(Path(args.output), result)
+        if args.verify_files and not args.project:
+            raise ValueError("--verify-files requires --project")
+        mode=load_data(Path(args.project)/"request.json")["mode"] if args.project else None
+        result = evaluate_preparation_join([Path(path) for path in args.manifest],lake_case=mode==lake.MODE,
+                                           ocean_case=mode==ocean.MODE,
+                                           verify_under=Path(args.project) if args.verify_files else None)
+        write_json(Path(args.output), result)
     else:
         result = {"report": str(render_report(Path(args.project)))}
     print(json.dumps(result, indent=2, sort_keys=True))

@@ -16,6 +16,8 @@ Use a stable, hash-bound restart. Every candidate must use the same executable, 
 
 ## Perlmutter CPU
 
+For the combined regional ocean workflow, pass `--profile regional_ocean` to `plan --site perlmutter`. It freezes one identical 24-hour restart segment at 128 and 256 ranks and selects the completed layout with the lowest allocation node-hours. Use the ocean attempt renderer and the same native accounting collector as the lake benchmark. Size restartable production segments from the measured wall times and queue limit.
+
 Create a dated benchmark plan using `plan --site perlmutter --start-utc 2025-07-01T00:00:00Z --output benchmark_plan.json`. Its nine slots cover three replicates at each of 64, 128 and 256 ranks on 128-core nodes. Render each through `$fvcom-run-control` with `lake-attempt`. Use `$perlmutter-hpc` for submission and preserve the returned receipt.
 
 After each completed slot, collect a headered `sacct -P -j JOB -o JobID,State,ExitCode,NNodes,NTasks,ElapsedRaw,MaxRSS,MaxDiskRead,MaxDiskWrite` table containing the allocation and numerical application step. Keep the native launch identity, log and the independently audited final restart receipt. The final receipt records `status=verified`, `utc`, `job_id` and the native restart's `sha256`. The common starting restart receipt binds its verified UTC and SHA-256.

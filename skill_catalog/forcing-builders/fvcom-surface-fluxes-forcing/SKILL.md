@@ -7,6 +7,8 @@ description: Package and scientifically validate modular FVCOM surface forcing f
 
 ## Lake surface heat and freshwater
 
+For an ocean COARE26Z build with SST-dependent evaporation, use [ERA5 ocean bulk weather](references/ocean_bulk_weather.md). The writer distinguishes thermodynamic and hydrodynamic pressure and verifies the applied hourly radiation and rain integrals.
+
 Use `scripts/ranked_lake_surface.py` to select and build a complete lake package. Its [lake provider guide](references/lake_providers.md) gives the archive command, cache layout, native interval definitions, readback checks and water-budget policy.
 
 For a baroclinic lake, follow the first complete provider in the requested order HRRR, ERA5, CFSv2, CFSR. Check archive era, heat component definitions, vector frame, pressure reference and interval coverage. Require a complete heat and water budget for a provider to qualify. The native HRRR implementation in `scripts/lake_surface.py` accepts the SHA-verified output batches of the HRRR fetcher in six-hour UTC directories. Supply `--mesh` (native geometry with ART1), `--mod-bulk`, `--analysis`, `--precipitation`, `--start`, `--end` and `--output`. Use `--pressure-only` for an initialization timestamp.

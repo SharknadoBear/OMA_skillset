@@ -7,6 +7,10 @@ description: Audit, configure, compile, probe, and freeze reproducible native FV
 
 Freeze the native executable together with its source, compiler, runtime libraries, and input-reader evidence.
 
+For a spherical saline ocean using type-3 nesting and COARE26Z, package the pinned source with `scripts/prepare_perlmutter_build.py --source-package SOURCE --ocean-nml ACTIVE_NML --account CPU_ACCOUNT --output PAYLOAD.tgz`. The source transform is replayed before packaging. The compute build verifies MPI/NetCDF, compiles the spherical code and probes the native namelist reader. Use the resulting `evidence/freeze.json` and exact executable path for the full-grid reader, stratified-rest and restart qualifications. [Native operators and budgets](references/saline_ocean.md)
+
+For a diagnosed split-mode compressibility resonance in the spherical DENS3 run, add `--ocean-fast-pressure` to that packaging command. The job produces a separately qualified executable and a second binding at `evidence/fast_pressure/freeze.json`. Its companion `fast_density_pressure.json` and `probe.log` are required for an ocean attempt. The flags and versioned references identify the numerical scheme used for each control. [Native operator and acceptance tests](references/saline_ocean.md)
+
 
 ## paper_barotropic native build
 

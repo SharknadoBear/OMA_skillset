@@ -1,6 +1,6 @@
 ---
 name: fvcom-initialization
-description: Build and verify same-grid freshwater or cross-grid estuarine baroclinic FVCOM hotstarts from native NOAA OFS analysis fields, retained grid geometry and runtime pressure. Use for wet-connected salinity and temperature mapping, balanced open-boundary startup, density and depth-mean currents, or verified native continuation.
+description: Build and verify freshwater, estuarine and deep-ocean FVCOM hotstarts or native checkpoints. Use for NOAA OFS or GLORYS analysis transfer, active ocean T/S, DENS3 density, spherical pressure and depth-averaged velocity consistent with ocean nesting.
 ---
 
 # FVCOM initialization
@@ -51,7 +51,22 @@ Stage `lake_initial.nc` using `STARTUP_TYPE='hotstart'` and `STARTUP_TS_TYPE`, `
 
 Compute native DENS1 density anomaly with the source's Fofonoff–Millard pressure-dependent equation and spherical gravity. The static reference is the common wet-node mean profile on 601 fixed physical heights remapped to each native layer. The pressure head uses `-(air_pressure-101325)/(1025*g(latitude))` in metres. The receipt records source, ordered grid, forcing, native result and reference-profile hashes. Successful physical execution requires the separate scheduler log and returned model fields.
 
+## Deep ocean DENS3 startup
+
+For a geographically spherical all-wet child, prepare native control-volume geometry and encode a registered depth-mean velocity adjustment through the [momentum startup contract](references/ocean_momentum.md). The correction can be tested against the original startup in a paired native reader.
+
+Use `fvcom-boundary-ts-forcing` with the full spherical child, active GLORYS12 T/S/currents, its dynamic topography, registered tidal components and independently verified absolute pressure to prepare an exact one-record mapped parent. The same composition and datum serve the type-3 boundary.
+
+```text
+python scripts/ocean_initial.py --template native_geometry_restart.nc --fields mapped_start.nc --output ocean_start.nc --minimum-depth 0.1 --vertical-mixing 1e-6 --vertical-prandtl 1
+```
+
+The native single-record template supplies geometry, partition, sponge, Coriolis and source-required static fields. The DENS3 adapter recomputes in-situ density from practical salinity, potential temperature and the native latitude-dependent pressure in bar. It initializes the common 601-height temperature, salinity and density reference profiles, split-mode state, depth-mean velocities, signed pressure head, wet masks and native default turbulence. GLORYS omits vertical velocity. Its initial zero assumption must be checked during physical adjustment and spin-up. The adapter currently requires all target columns wet at startup. Require an actual model readback and check temperature, salinity, density, wetness, depth averages and continuation before promoting the result.
+
+For a marine reference-profile sensitivity, supply `--reference-profile PROFILE.csv DEPTH_COLUMN TEMPERATURE_COLUMN SALINITY_COLUMN` to `ocean_initial.py`. Use depth in metres below a fixed zero-elevation datum, potential temperature in °C and practical salinity. The adapter interpolates the external profile at each resting layer center and evaluates the native DENS3 reference using local gravity. The receipt records the profile digest and how many layer centers required an endpoint hold. Use the same profile for the rest control and every dated start in the comparison. The spatially varying analysis continues to supply prognostic temperature, salinity, currents and elevation. Compare the fixed profile against the original reference under the same forced reversal and verify the native restart retains the selected static fields.
+
 ## Continue a native checkpoint
+
 
 ```text
 python scripts/restart_handoff.py --restart native_restart.nc --initial-manifest state_20250701/initialization_manifest.json --time 2025-07-02T00:00:00Z --executable-sha256 SHA256 --source-job-id JOB_ID --checkpoint-sha256 SOURCE_JOB_CHECKSUM --output continuation.json

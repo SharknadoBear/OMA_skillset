@@ -12,7 +12,7 @@ if [[ ${1:-} != --candidate ]]; then
   [[ ${NERSC_HOST:-} == perlmutter ]] || { echo "Expected Perlmutter CPU host" >&2; exit 2; }
   mkdir -p "$source_root"
   mkdir "$attempt"
-  test ! -e "$source_root/fvcom_plased"
+  if [[ ! -f $payload/patch_ocean.py ]]; then test ! -e "$source_root/fvcom_plased"; fi
   (cd "$payload"; sha256sum -c payload.sha256) > "$attempt/payload_check.log"
   for family in gnu cray; do
     work="$attempt/$family"
@@ -20,8 +20,10 @@ if [[ ${1:-} != --candidate ]]; then
     if bash "$payload/perlmutter_build.sh" --candidate "$family" > "$work/driver.log" 2>&1; then
       evidence="$work/evidence"
       test -s "$evidence/freeze.json"
-      ln "$source_root/build_${job}_$family/fvcom_plased" "$source_root/fvcom_plased"
-      (cd "$source_root"; sha256sum -c "$evidence/executable.sha256")
+      if [[ ! -e $source_root/fvcom_plased ]]; then
+        ln "$source_root/build_${job}_$family/fvcom_plased" "$source_root/fvcom_plased"
+      fi
+      (cd "$source_root/build_${job}_$family"; sha256sum -c "$evidence/executable.sha256")
       tar -C "$work" -czf "$attempt/evidence_$job.tgz" evidence
       (cd "$attempt"; sha256sum "evidence_$job.tgz" > evidence.sha256)
       printf '%s\n' "$family" > "$attempt/selected_environment"
@@ -134,8 +136,14 @@ if [[ -f $payload/perlmutter_lake_probe.f90 ]]; then
   patch -p1 --fuzz=0 --forward < "$evidence/spherical_integer.diff"
   printf '%s\n' 'Use the local lake tracer for a negative edge discharge at each receiving node and layer. Preserve prescribed tributary tracers and native geometry/vertical flux weights.' > "$evidence/lake_signed_donor_reason.txt"
 fi
+if [[ -f $payload/patch_ocean.py ]]; then
+  patch -p1 --fuzz=0 --forward < "$payload/fvcom_mp_spherical_integer.patch"
+  run_python "$payload/patch_ocean.py" "$src" "$evidence/saline_ocean_patch.json"
+  cp "$payload/"{patch_ocean.py,marine_heat_ledger.F} "$evidence/"
+fi
 sha256sum mod_utils.F mod_interp.F mod_plast.F mod_newinp.F "${portable[@]}" > "$evidence/patched_sources.sha256"
 if [[ -f $payload/perlmutter_lake_probe.f90 ]]; then sha256sum mod_prec.F mod_main.F bcond_gcn.F adv_uv_edge_gcn.F adv_uv_edge_gcy.F >> "$evidence/patched_sources.sha256"; fi
+if [[ -f $payload/patch_ocean.py ]]; then sha256sum mod_types.F bcond_gcn.F mod_force.F mod_nesting.F vdif_ts.F adv_uv_edge_gcn.F adv_uv_edge_gcy.F >> "$evidence/patched_sources.sha256"; fi
 printf '%s\n' 'Both SIGN operands must use the same Fortran kind. The typed 1.0_sp magnitude is exact in either kind. All sign arguments and expressions are preserved.' > "$evidence/sign_kind_reason.txt"
 case "$family" in
   gnu) macro=GFORTRAN; options='-O2 -ffree-line-length-none -fallow-argument-mismatch -fno-range-check'; julian_fc='ftn -fallow-argument-mismatch';;
@@ -147,6 +155,10 @@ cat "$payload/perlmutter_make.inc" >> make.inc
 audit_options=(--air-pressure)
 if [[ -f $payload/perlmutter_lake_probe.f90 ]]; then
   echo 'MODEL_FLAGS += -DSPHERICAL -DFRESHWATER_LAKE' >> make.inc
+  audit_options+=(--spherical)
+fi
+if [[ -f $payload/patch_ocean.py ]]; then
+  echo 'MODEL_FLAGS += -DSPHERICAL -DHEATING_CALCULATED -DSALINE_COARE_NEST' >> make.inc
   audit_options+=(--spherical)
 fi
 cp make.inc "$evidence/make.inc.after"
@@ -179,8 +191,18 @@ mkdir -p "$work/reader/"{run,input,output}
 cd "$work/reader/run"
 srun --exact --ntasks=1 --cpus-per-task=1 --cpu-bind=cores "$src/fvcom_plased" --create_namelist=blank > "$evidence/blank_probe.log" 2>&1
 cp blank_run.nml "$evidence/blank_namelist.nml"
-cp "$payload/river.nml" ../input/
+if [[ -f $payload/river.nml ]]; then cp "$payload/river.nml" ../input/; fi
 members=(control combined)
+if [[ -f $payload/patch_ocean.py ]]; then
+  members=(ocean)
+  cp "$payload/marine_probe.f90" "$evidence/"
+  (cd "$src"; ftn $options -I. "$evidence/marine_probe.f90" libfvcom.a -Llibs/install/lib -lmetis -ljulian -o "$work/marine_probe")
+  srun --exact --ntasks=1 --cpus-per-task=1 --cpu-bind=cores "$work/marine_probe" > "$evidence/marine_operators.log"
+  cp "$payload/interp_probe.f90" "$evidence/"
+  (cd "$src"; ftn $options -I. "$evidence/interp_probe.f90" libfvcom.a -Llibs/install/lib -lmetis -ljulian -o "$work/interp_probe")
+  srun --exact --ntasks=1 --cpus-per-task=1 --cpu-bind=cores "$work/interp_probe" > "$evidence/interp_probe.log"
+  grep -F 'FVCOM_WIND_INTERPOLATION_PASS' "$evidence/interp_probe.log"
+fi
 if [[ -f $payload/perlmutter_lake_probe.f90 ]]; then
   members=(lake)
   cp "$payload/perlmutter_lake_probe.f90" "$evidence/"
@@ -192,9 +214,11 @@ for member in "${members[@]}"; do
   cp "$payload/probe_${member}_run.nml" probe_run.nml
   cp probe_run.nml "$evidence/probe_${member}_run.nml"
   reader_status=0
-  srun --exact --ntasks=1 --cpus-per-task=1 --cpu-bind=cores "$src/fvcom_plased" --casename=probe --dbg=4 > "$evidence/${member}_reader.log" 2>&1 || reader_status=$?
+  ranks=1
+  if [[ $member == ocean ]]; then ranks=2; fi
+  srun --exact --ntasks="$ranks" --cpus-per-task=1 --cpu-bind=cores "$src/fvcom_plased" --casename=probe --dbg=4 > "$evidence/${member}_reader.log" 2>&1 || reader_status=$?
   grep -aFi 'Subroutine Ends: Read_Name_List;' "$evidence/${member}_reader.log"
-  if [[ $member == lake ]]; then
+  if [[ $member == lake || $member == ocean ]]; then
     grep -aEi 'expected_read_end.nc; Can not be opend by nf90_open|expected_read_end.dat NOT FOUND' "$evidence/${member}_reader.log"
   else
     grep -aFi 'expected_read_end.dat NOT FOUND' "$evidence/${member}_reader.log"
@@ -219,5 +243,17 @@ freeze={k:revision[k] for k in ('source_repository','source_commit')}
 freeze.update(execution_site='perlmutter',build_environment=env,build_source_dir=source_dir,job_id=job,
               source_edits_after_freeze_allowed=False,executable_sha256=pathlib.Path('executable.sha256').read_text().split()[0],
               frozen_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+if pathlib.Path("saline_ocean_patch.json").is_file():
+    import hashlib
+    freeze.update(schema="fvcom_saline_ocean_build_v1",status="frozen",native_executable=source_dir+"/fvcom_plased",
+                  feature_defines=json.loads(pathlib.Path("make_inc_audit.json").read_bytes())["active_defines"],
+                  blank_template_sha256=hashlib.sha256(pathlib.Path("blank_namelist.nml").read_bytes()).hexdigest(),
+                  source_patch_sha256=hashlib.sha256(pathlib.Path("saline_ocean_patch.json").read_bytes()).hexdigest())
 pathlib.Path('freeze.json').write_text(json.dumps(freeze,indent=2)+'\n')
 PY
+if [[ -f $payload/build_fast.py ]]; then
+  # The frozen base and its executable remain available alongside the opt-in variant.
+  run_python "$payload/build_fast.py" "$evidence" "$work/fast_pressure" > "$evidence/fast_density_build.log" 2>&1
+  mkdir "$evidence/fast_pressure"
+  cp "$work/fast_pressure/"{freeze.json,blank_namelist.nml,fast_density_pressure.json,probe.log} "$evidence/fast_pressure/"
+fi

@@ -2,7 +2,7 @@
 
 ```yaml
 schema: simulation_request_v1
-mode: barotropic_tide | barotropic-tide-river | barotropic-tide-wind | barotropic-tide-wind-river | baroclinic-temperature-wind-river | baroclinic-salinity-tide-wind-river | benchmark
+mode: barotropic_tide | barotropic-tide-river | barotropic-tide-wind | barotropic-tide-wind-river | baroclinic-temperature-wind-river | baroclinic-salinity-tide-wind-river | baroclinic-temperature-salinity-tide-wind | benchmark
 profile: paper_barotropic | columbia_river_pair | columbia_wind_pair | columbia_wind_river_factorial | columbia_baroclinic_salinity_pilot # optional, mode-specific
 case_id: string
 project_dir: optional absolute or workspace-relative path
@@ -89,6 +89,8 @@ The scientific product layout remains:
 ```
 
 Project and worker manifests contain relative artifact paths when inside the project, UTC timestamps, SHA-256 for immutable inputs/outputs, code and source lineage, warnings, blocking reasons, and resume tokens. They never contain credentials.
+
+For a regional ocean with joint temperature, salinity and offshore currents, use the [regional ocean request and execution contract](regional_ocean_ts.md). The dated profile is `main_hawaiian_islands_month`.
 
 ## Columbia estuarine salinity profile
 

@@ -1,11 +1,11 @@
 ---
 name: fvcom-simulation
-description: Orchestrate FVCOM barotropic tide, wind and river experiments, baroclinic lake temperature studies, and estuarine salt-intrusion runs with fixed temperature and Perlmutter validation.
+description: Orchestrate FVCOM barotropic experiments and baroclinic lake, estuary, and regional ocean runs, including joint temperature and salinity with three-dimensional ocean boundary currents and tides.
 ---
 
 # FVCOM Simulation
 
-The default execution site is Kestrel. An explicit `execution.site: perlmutter` routes the [Columbia combined pilot](references/perlmutter_columbia_pilot.md), [estuarine salinity pilot](references/columbia_baroclinic_salinity.md) or [baroclinic Lake Superior study](references/lake_superior_baroclinic.md) through `$perlmutter-hpc`.
+The default execution site is Kestrel. An explicit `execution.site: perlmutter` selects `$perlmutter-hpc` for the [Columbia combined pilot](references/perlmutter_columbia_pilot.md), [estuarine salinity pilot](references/columbia_baroclinic_salinity.md), [baroclinic Lake Superior study](references/lake_superior_baroclinic.md) and [regional ocean temperature and salinity workflow](references/regional_ocean_ts.md).
 
 Interpret the science request and route the complete workflow through the relevant specialist skills. Use the packaged lake validation CLI for the freshwater hindcast and operational-reference comparisons. Site access follows the selected HPC skill.
 
@@ -31,6 +31,10 @@ Keep native evidence only; Bear controls campaign timing and stopping.
 
 ## Continuity during remote waits (all profiles)
 
+On Perlmutter, use `$perlmutter-hpc` to reconcile the existing submission receipt with native Slurm accounting. Record the study directory, allocation, job ID, stage and next dependent action locally. Continue monitoring the same job through completion. When the daily certificate expires, renew it through SSHProxy and resume from the recorded job ID.
+
+### Kestrel
+
 Before ending a turn while awaiting a submission result, remote build or transfer,
 queued job, or running job, the simulation lead must follow `$kestrel-hpc`'s
 **Mandatory follow-up for a remote wait** in `references/bridge-reliability.md`.
@@ -53,6 +57,8 @@ global hooks or polling daemons. This rule also applies to `paper_barotropic`.
 
 ## Modes (ordinary workflow)
 
+- `baroclinic-temperature-salinity-tide-wind` (experimental) handles joint active temperature and salinity, 3-D ocean currents, tides and surface exchange. The `main_hawaiian_islands_month` profile defines the Hawaiʻi benchmark. The 24-hour pilot exposed localized restart differences. Verify whole-grid continuation before advancing to a monthly hindcast. [Regional ocean workflow](references/regional_ocean_ts.md)
+
 - `baroclinic-salinity-tide-wind-river`: use the [estuarine salinity workflow](references/columbia_baroclinic_salinity.md) for a dated estuarine hotstart, fixed temperature, ocean and river salinity, and depth-resolved gauge and salt-intrusion comparisons.
 
 - `baroclinic-temperature-wind-river`: use the [Lake Superior baroclinic workflow](references/lake_superior_baroclinic.md) for the native NOAA lake geometry, a dated three-dimensional initialization, freshwater surface and river budgets, spin-up sensitivity, Perlmutter benchmarking and a summer hindcast.
@@ -61,7 +67,7 @@ global hooks or polling daemons. This rule also applies to `paper_barotropic`.
 - `barotropic-tide-river`: add observed volume discharge to the three-dimensional barotropic tide workflow. Follow [river preparation and validation](references/barotropic_tide_river.md) for the source, mesh, configuration, and experiment-specific gates. The optional `columbia_river_pair` profile selects a matched control and treatment with a short cold-start schedule.
 - `barotropic-tide-wind`: drive a three-dimensional barotropic case with tides, surface wind stress, absolute atmospheric pressure, offshore sea-level anomalies and open-boundary inverse-barometer response. Follow the [wind workflow](references/barotropic_tide_wind.md), including the matched Columbia profile.
 - `barotropic-tide-wind-river`: combine the complete wind and ocean-boundary forcing with observed river inflow. The [combined workflow](references/barotropic_tide_wind_river.md) defines the four-member Columbia comparison.
-- `benchmark`: use a validated restart and scientifically identical 24-hour segments to compare Kestrel layouts. Do not interpret a benchmark as a validated simulation.
+- `benchmark`: use a verified restart and matching 24-hour segments to compare layouts on the selected site. Report speed, node-hours and field differences at the same model times.
 
 Default new projects to `Workspace/fvcom-simulation/<case_id>` and their Kestrel mirror to `/scratch/yhuang168/FVCOM_Simulation/<case_id>`. Preserve explicit project roots and existing archives. Use the internal project layout in the request contract. Attempts are immutable; resume a complete stage or create the next numbered attempt.
 
@@ -69,7 +75,7 @@ Default new projects to `Workspace/fvcom-simulation/<case_id>` and their Kestrel
 
 1. Parse the prompt as `simulation_request_v1`. Preserve explicit dates, benchmark policy, and settings. For the April 2025 tide experiment use 2025-04-01 through 2025-05-01 UTC for analysis, seven spin-up days beginning 2025-03-25, 20 C, 30 PSU, ten uniform sigma levels (nine layers), all TPXO constituents, and the requested NOAA station mapping policy. An explicit `observations.water_level_mapping_policy` overrides the legacy inside-only station policy for water levels only.
 2. Invoke `$fvcom-run-control` to initialize the project, provenance ledger, `project_status.json`, `commands.jsonl`, and `report.html`. For a new barotropic project it also creates the four fixed role folders and records their relative paths in `project_manifest.json`.
-3. Ask the human only for secure Password+OTP entry after `$kestrel-hpc` displays its credential window. Never receive a password or OTP in chat or write it to an artifact.
+3. Use the selected site's authentication skill. For Perlmutter, inspect the daily certificate and use the official SSHProxy window for interactive renewal. For Kestrel, request secure Password+OTP entry in its credential window.
 4. Honor the request's grid policy. With `fresh_only`, generate a new grid and do not inspect or import accepted mesh packages. Otherwise preserve, hash and freeze accepted inputs before creating project-owned copies or derivatives.
 
 ## Three Initial Preparation Roles
@@ -77,8 +83,8 @@ Default new projects to `Workspace/fvcom-simulation/<case_id>` and their Kestrel
 Prepare three independent roles and require each to return a typed role manifest satisfying the common worker envelope in the state contract. Use three concurrent workers when slots permit. When the simulation lead is itself a child agent with only two child slots available, it performs configuration/build and delegates grid and TPXO. Three complete role manifests remain mandatory regardless of thread count:
 
 1. **Grid worker** invokes `$fvcom-grid-generation` for a fresh case, or verifies and freezes an accepted delivery. It later invokes `$fvcom-preconfiguration` after the join.
-2. **TPXO worker** invokes `$tpxo9v5-data-fetcher` to inventory and stage a registered, padded, model-neutral harmonic product. It does not create FVCOM forcing before the exact OBC contract exists.
-3. **Configuration/build worker** invokes `$fvcom-namelist-configuration` for a provisional configuration and `$fvcom-build`, which in turn uses `$kestrel-hpc` for the remote source audit and build.
+2. **TPXO worker** invokes `$tpxo9v5-data-fetcher` to inventory and stage a registered, padded, model-neutral harmonic product for tidal runs. In the regional ocean mode this is the forcing and initialization role. Acquire the ocean and atmospheric sources during grid preparation, then use the returned mesh and open-boundary numbering to build the native initial state, nesting and surface forcing.
+3. **Configuration/build worker** invokes `$fvcom-namelist-configuration` for a provisional configuration and `$fvcom-build` for the source audit, compilation and reader checks through the selected HPC skill.
 
 The simulation lead remains the sole coordinator. Do not create hidden workers or let roles overwrite one another's artifact roots. A campaign parent owns shared skill edits and installs; workers report defects and use the recorded installed version.
 

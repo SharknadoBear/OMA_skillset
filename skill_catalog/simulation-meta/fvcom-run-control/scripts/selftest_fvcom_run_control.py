@@ -226,6 +226,21 @@ def main() -> int:
             }), encoding="utf-8")
             manifests.append(path)
         assert evaluate_preparation_join(manifests)["ready"]
+        for manifest in manifests:
+            body=json.loads(manifest.read_bytes())
+            artifact=manifest.with_suffix(".dat")
+            artifact.write_bytes(manifest.name.encode("ascii"))
+            body.update(artifacts={"artifact":artifact.name},hashes={"artifact":hashlib.sha256(artifact.read_bytes()).hexdigest()})
+            manifest.write_text(json.dumps(body))
+        joined=evaluate_preparation_join(manifests,verify_under=root)
+        assert all(worker["verified_study_files"]==1 for worker in joined["workers"])
+        manifests[0].with_suffix(".dat").write_text("changed since preparation")
+        try:
+            evaluate_preparation_join(manifests,verify_under=root)
+        except ValueError as error:
+            assert "differs from its study file" in str(error)
+        else:
+            raise AssertionError("modified worker output passed hash verification")
         original = json.loads(manifests[1].read_text())
         manifests[1].write_text(json.dumps(dict(original, blocking_reasons=["unresolved scientific input"])))
         assert not evaluate_preparation_join(manifests)["ready"]

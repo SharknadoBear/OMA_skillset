@@ -1,6 +1,6 @@
 ---
 name: fvcom-tpxo-tides
-description: Build scientifically gated FVCOM open-boundary tidal elevation forcing from model-neutral TPXO9v5 harmonic products. Use when Codex needs exact ordered OBC-node mapping, complex-coefficient interpolation, astronomical and nodal reconstruction, FVCOM elevation NetCDF, or interpolation diagnostics.
+description: Build FVCOM tidal elevation and spherical depth-averaged current harmonics from registered TPXO9v5 products. Use for ordered open boundary elevation, astronomical and nodal reconstruction, component and frame verification, or 3-D velocity nesting.
 ---
 
 # FVCOM TPXO Tides
@@ -93,3 +93,15 @@ python C:\Users\huan111\.codex\skills\.system\skill-creator\scripts\quick_valida
 ```
 
 For scientific use, compare reconstructed tides with NOAA CO-OPS or another local water-level reference before accepting the forcing.
+
+## Spherical elevation and depth-averaged tidal currents
+
+For velocity nesting, run the registered `tpxo9v5-data-fetcher` native regional subset on both elevation and transport with `--velocity`. This divides each original complex transport (m²/s) by its own staggered U or V wet depth before interpolation. The resulting depth-mean velocity is in m/s. Record grid, source and extraction-report hashes.
+
+```text
+python scripts/ocean_vector_tides.py --grid geometry.nc --native-harmonics basin.nc --nearest-wet-max-degrees 0.35 --output harmonics_on_child.nc
+python scripts/ocean_vector_tides.py --grid ribbon.nc --mapped-coefficients harmonics_on_child.nc --start 2025-09-01T00:00:00Z --end 2025-09-02T00:00:00Z --minutes 6 --output tide_on_ribbon.nc
+python scripts/selftest_ocean_vector.py
+```
+
+The child file provides lon, lat and one-based nv; a ribbon additionally supplies child_node, child_element and full-child grid_sha256. Use a full-child grid and a one-record clock for initialization. Astronomical synthesis applies the Greenwich complex coefficient and UTide nodal basis independently to the elevation and east/north velocities. Its latitude interpolation is checked against exact basis values at sampled nodes and clocks. The child-mapped file retains a per-constituent nearest-wet flag. A forcing runtime must explicitly read velocities for these currents to affect the solution. Evaluate integrated transport with the target bathymetry.

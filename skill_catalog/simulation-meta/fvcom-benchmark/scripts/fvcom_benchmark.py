@@ -72,7 +72,7 @@ def render_jobs(plan_path: Path, base_namelist: Path, output_root: Path,
                 modules: list[str], attempt: int = 1) -> dict[str, Any]:
     plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
     if plan.get("execution_site") == "perlmutter":
-        raise ValueError("Render Perlmutter runs through fvcom-run-control lake-attempt for the frozen stage")
+        raise ValueError("Render Perlmutter runs through " + plan["renderer"] + " for the frozen stage")
     if plan.get("schema") != "fvcom_benchmark_plan_v1" or plan.get("execution") != "sequential":
         raise ValueError("benchmark plan is invalid or not sequential")
     if int(plan.get("segment_simulated_hours", 0)) != 24:
@@ -270,16 +270,24 @@ def collect_record(stdout_path: Path, sacct_path: Path, namelist_path: Path,
 
 
 def make_plan(cores_per_node: int | None = None, ranks: list[int] | None = None,
-              repeats: int = 3, extend: bool = True,
+              repeats: int | None = None, extend: bool = True,
               max_ranks: int | None = None, site: str = "kestrel",
-              start_utc: str | None = None) -> dict[str, Any]:
+              start_utc: str | None = None, profile: str | None = None) -> dict[str, Any]:
+    if profile not in (None, "regional_ocean"):
+        raise ValueError("unknown benchmark profile")
+    if repeats is None:
+        repeats = 1 if profile == "regional_ocean" else 3
     if site == "perlmutter":
         from perlmutter_benchmark import make_cpu_plan
+        if profile == "regional_ocean":
+            if cores_per_node not in (None,128) or ranks not in (None,[128,256]) or repeats != 1 or (max_ranks is not None and max_ranks < 256):
+                raise ValueError("regional_ocean requires one repeat each at 128 and 256 ranks")
+            return make_cpu_plan(start_utc, profile)
         if (cores_per_node not in (None, 128) or ranks not in (None, [64, 128, 256])
                 or repeats != 3 or (max_ranks is not None and max_ranks < 256)):
             raise ValueError("Perlmutter CPU plan uses 128 cores/node and three repeats at 64, 128 and 256 ranks")
         return make_cpu_plan(start_utc)
-    if site != "kestrel" or start_utc:
+    if site != "kestrel" or start_utc or profile:
         raise ValueError("dated benchmark plans require --site perlmutter")
     if cores_per_node is None:
         cores_per_node = 104
@@ -499,8 +507,9 @@ def main() -> int:
     sub = p.add_subparsers(dest="command", required=True)
     q = sub.add_parser("plan"); q.add_argument("--output", required=True); q.add_argument("--cores-per-node", type=int)
     q.add_argument("--site", choices=["kestrel", "perlmutter"], default="kestrel")
+    q.add_argument("--profile", choices=["regional_ocean"], help="One and two full CPU nodes for a regional ocean benchmark")
     q.add_argument("--start-utc", help="UTC start of the common 24-hour Perlmutter restart segment")
-    q.add_argument("--ranks", nargs="+", type=int); q.add_argument("--repeats", type=int, default=3)
+    q.add_argument("--ranks", nargs="+", type=int); q.add_argument("--repeats", type=int)
     q.add_argument("--no-extend", action="store_true"); q.add_argument("--max-ranks", type=int)
     q = sub.add_parser("analyze"); q.add_argument("--records", required=True); q.add_argument("--output", required=True); q.add_argument("--csv")
     q.add_argument("--plan", help="Apply the recorded repeat and extension policy")
@@ -528,7 +537,7 @@ def main() -> int:
     args = p.parse_args()
     if args.command == "plan":
         result = make_plan(args.cores_per_node, args.ranks, args.repeats, not args.no_extend, args.max_ranks,
-                           args.site, args.start_utc)
+                           args.site, args.start_utc, args.profile)
     elif args.command == "differences":
         from fvcom_benchmark_fields import evaluate
         result=evaluate(args.plan,load_records(args.records),args.inventory)

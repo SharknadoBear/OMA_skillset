@@ -1,4 +1,4 @@
 interface:
   display_name: "FVCOM Initialization"
-  short_description: "Prepare lake and estuary states and verify native restarts"
-  default_prompt: "Use $fvcom-initialization to build a native lake or estuary FVCOM hotstart from a verified analysis or check a checkpoint for continuation."
+  short_description: "Prepare lake, estuary and ocean FVCOM hotstarts"
+  default_prompt: "Use $fvcom-initialization to build a verified FVCOM lake, estuary or deep-ocean initial condition or to check a native checkpoint for continuation."

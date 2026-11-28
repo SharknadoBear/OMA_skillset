@@ -139,6 +139,8 @@ def main() -> int:
             raise ValueError("Grid contract sigma must be an object")
         sigma_levels = args.sigma_levels or int(sigma_spec.get("levels", 10))
         sigma_type = args.sigma_type or str(sigma_spec.get("type", "UNIFORM"))
+        sigma_options = {k:v for k,v in sigma_spec.items() if k not in ("type","levels")}
+        runtime_coordinates = contract.get("runtime_coordinates","projected_meters")
         coriolis_mode = "crs-latitude" if args.coriolis_mode == "auto" else args.coriolis_mode
     else:
         if not args.mesh:
@@ -153,6 +155,8 @@ def main() -> int:
         horizontal_units = "m"
         sigma_levels = args.sigma_levels or 10
         sigma_type = args.sigma_type or "UNIFORM"
+        sigma_options = {}
+        runtime_coordinates = "projected_meters"
         coriolis_mode = "zero" if args.coriolis_mode == "auto" else args.coriolis_mode
         open_boundaries = [
             {"obc_id": f"obc_{index:03d}", "nodestring_id": ns_id, "obc_type": args.obc_type}
@@ -196,6 +200,8 @@ def main() -> int:
         open_boundaries=open_boundaries,
         sigma_levels=sigma_levels,
         sigma_type=sigma_type,
+        sigma_options=sigma_options,
+        runtime_coordinates=runtime_coordinates,
         grid_contract_path=contract_path,
         grid_contract_sha256=contract_hash,
         attempt_id=args.attempt_id,

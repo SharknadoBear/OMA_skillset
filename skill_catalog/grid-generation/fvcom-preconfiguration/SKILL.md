@@ -22,6 +22,11 @@ water budgets. Use `SPHERICAL` and `GRID_FILE_UNITS='degrees'`.
 
 - Prefer a `fvcom_grid_delivery_contract_v1` input. Verify its mesh hash,
   counts, projected CRS/units, and every OBC node-order hash before writing.
+- For a spherical ocean select `runtime_coordinates: spherical_degrees` in the
+  contract and use EPSG:4326 source coordinates. GRD/DEP/COR carry longitude
+  and latitude. Edge and sponge calculations use the projected horizontal CRS.
+  Select `GRID_FILE_UNITS='degrees'` in the matching spherical native build.
+  Contract sigma parameters support generalized fixed surface/bottom layers.
 - Keep `_dep.dat` and `_grd.dat` depths positive down. For 2DM meshes with
   negative bed elevations, use the default `--depth-mode auto`.
 - Use the installed `pyproj` engine with `always_xy=True` for coordinate

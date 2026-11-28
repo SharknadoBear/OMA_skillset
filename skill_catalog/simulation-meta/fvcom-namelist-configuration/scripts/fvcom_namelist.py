@@ -958,6 +958,9 @@ def manifest(
 
 def cli(argv: Iterable[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["ocean"]:
+        from ocean_configuration import cli as ocean_cli
+        return ocean_cli(argv[1:])
     if argv[:1] == ["lake"]:
         from lake_configuration import cli as lake_cli
         return lake_cli(argv[1:])
@@ -969,6 +972,7 @@ def cli(argv: Iterable[str] | None = None) -> int:
         return salinity_stations_cli(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("ocean", help="Render a spherical saline T/S stage with bulk exchange and nesting")
     sub.add_parser("lake", help="Render a spherical freshwater baroclinic lake stage")
     sub.add_parser("salinity",help="Render an active-salinity estuary reader or 24-hour pilot")
     sub.add_parser("salinity-stations",help="Append the geometry-verified SATURN03 station")

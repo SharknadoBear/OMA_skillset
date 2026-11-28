@@ -28,13 +28,20 @@ STEP = 0.25
 PRODUCTS = {
     "wind_10m": [("10m_u_component_of_wind", "u10"), ("10m_v_component_of_wind", "v10")],
     "mean_sea_level_pressure": [("mean_sea_level_pressure", "msl")],
+    "land_sea_mask": [("land_sea_mask", "lsm")],
+    "ocean_bulk_weather": [
+        ("2m_temperature", "t2m"), ("2m_dewpoint_temperature", "d2m"),
+        ("surface_pressure", "sp"), ("surface_solar_radiation_downwards", "ssrd"),
+        ("surface_thermal_radiation_downwards", "strd"), ("total_precipitation", "tp"),
+    ],
     "surface_heat_and_precipitation": [
         ("surface_net_solar_radiation", "ssr"), ("surface_net_thermal_radiation", "str"),
         ("surface_sensible_heat_flux", "sshf"), ("surface_latent_heat_flux", "slhf"),
         ("total_precipitation", "tp"),
     ],
 }
-ACCUMULATED = {"ssr": 176, "str": 177, "sshf": 146, "slhf": 147, "tp": 228}
+ACCUMULATED = {"ssr": 176, "str": 177, "sshf": 146, "slhf": 147, "tp": 228, "ssrd": 169, "strd": 175}
+INSTANTANEOUS = {"u10": 165, "v10": 166, "msl": 151, "sp": 134, "t2m": 167, "d2m": 168, "lsm": 172}
 PACKAGES = ["cdsapi", "ecmwf-datastores-client", "numpy", "xarray", "netCDF4", "requests", "PyYAML", "matplotlib"]
 
 
@@ -280,7 +287,7 @@ def normalize_request(request, base_dir=None):
 
 
 def variables(request):
-    return [v for p in request["products"] for v in PRODUCTS[p]]
+    return list(dict.fromkeys(v for p in request["products"] for v in PRODUCTS[p]))
 
 
 def make_chunk(start, end, request):
@@ -458,12 +465,18 @@ def validate_fields(ds, chunk, request):
         if set(field.dims) != {"time", "latitude", "longitude"}:
             raise ValidationError("Unexpected dimensions for " + name)
         unit = str(field.attrs.get("units", ""))
-        allowed = {"Pa", "pascal", "pascals"} if name == "msl" else {"m s**-1", "m s-1", "m s^-1", "m/s", "m s^{-1}"}
+        allowed = {"m s**-1", "m s-1", "m s^-1", "m/s", "m s^{-1}"}
+        if name in ("sp", "msl"):
+            allowed = {"Pa", "pascal", "pascals"}
+        elif name in ("t2m", "d2m"):
+            allowed = {"K", "kelvin"}
+        elif name == "lsm":
+            allowed = {"1", "(0 - 1)", "(0-1)", "0-1", "Proportion"}
         if name in ACCUMULATED:
             allowed = {"m"} if name == "tp" else {"J m**-2", "J m-2", "J m^-2", "J/m^2"}
         if unit not in allowed:
             raise ValidationError("Wrong source units for " + name + ": " + unit)
-        expected_parameter = {"u10": 165, "v10": 166, "msl": 151, **ACCUMULATED}[name]
+        expected_parameter = {**INSTANTANEOUS, **ACCUMULATED}[name]
         if "GRIB_paramId" in field.attrs and int(field.attrs["GRIB_paramId"]) != expected_parameter:
             raise ValidationError("Wrong source parameter for " + name)
         expected_step = "accum" if name in ACCUMULATED else "instant"
@@ -473,8 +486,10 @@ def validate_fields(ds, chunk, request):
             raise ValidationError("Wind must be earth-relative; no implicit rotation")
         if name in ("u10", "v10") and "GRIB_level" in field.attrs and float(field.attrs["GRIB_level"]) != 10:
             raise ValidationError("Wind is not at 10 m")
+        if name in ("t2m", "d2m") and "GRIB_level" in field.attrs and float(field.attrs["GRIB_level"]) != 2:
+            raise ValidationError("Thermodynamic field is not at 2 m")
         values = np.asarray(field.values)
-        if not np.isfinite(values).all() or (name == "msl" and np.any(values <= 0)):
+        if not np.isfinite(values).all() or (name in ("msl", "sp", "t2m", "d2m") and np.any(values <= 0)):
             raise ValidationError("Nonfinite or invalid values in " + name)
         report[name] = {"units": unit, "min": float(values.min()), "max": float(values.max()), "finite_values": int(values.size)}
     if "expver" in ds.dims:

@@ -609,7 +609,16 @@ def write_fvcom_dat(
     grid_contract_sha256: str | None = None,
     attempt_id: str | None = None,
     tge_source_path: str | Path | None = None,
+    sigma_options: dict | None = None,
+    runtime_coordinates: str = "projected_meters",
 ) -> dict[str, object]:
+    if runtime_coordinates not in ("projected_meters","spherical_degrees"):
+        raise ValueError("Unknown runtime coordinate convention")
+    spherical = runtime_coordinates == "spherical_degrees"
+    if spherical and (source_crs != "EPSG:4326" or coriolis_mode != "crs-latitude"):
+        raise ValueError("Spherical DAT requires WGS84 source nodes and geographic Coriolis latitude")
+    sigma_options = sigma_options or {}
+    sigma_config = sigma_text(levels=sigma_levels, sigma_type=sigma_type, **sigma_options)
     if horizontal_units.lower() not in {"m", "meter", "metre", "meters", "metres"}:
         raise ValueError("FVCOM _grd.dat must use projected metric x/y coordinates")
     if not source_crs or not target_crs:
@@ -800,6 +809,8 @@ def write_fvcom_dat(
         "spg": out_path / f"{prefix}_spg.dat",
         "sig": out_path / f"{prefix}_sig.dat",
     }
+    runtime_xy = {n.id:(n.x,n.y) for n in mesh.sorted_nodes} if spherical else metric_xy
+    precision = 10 if spherical else 6
 
     with files["grd"].open("w", encoding="ascii", newline="\n") as handle:
         handle.write(f"Node Number = {len(mesh.nodes)}\n")
@@ -807,20 +818,20 @@ def write_fvcom_dat(
         for element in mesh.sorted_elements:
             handle.write(f"{element.id} {element.n1} {element.n2} {element.n3}\n")
         for node in mesh.sorted_nodes:
-            x, y = metric_xy[node.id]
-            handle.write(f"{node.id} {x:.6f} {y:.6f} {depths[node.id]:.6f}\n")
+            x, y = runtime_xy[node.id]
+            handle.write(f"{node.id} {x:.{precision}f} {y:.{precision}f} {depths[node.id]:.6f}\n")
 
     with files["dep"].open("w", encoding="ascii", newline="\n") as handle:
         handle.write(f"Node Number = {len(mesh.nodes)}\n")
         for node in mesh.sorted_nodes:
-            x, y = metric_xy[node.id]
-            handle.write(f"{x:.6f} {y:.6f} {depths[node.id]:.6f}\n")
+            x, y = runtime_xy[node.id]
+            handle.write(f"{x:.{precision}f} {y:.{precision}f} {depths[node.id]:.6f}\n")
 
     with files["cor"].open("w", encoding="ascii", newline="\n") as handle:
         handle.write(f"Node Number = {len(mesh.nodes)}\n")
         for node in mesh.sorted_nodes:
-            x, y = metric_xy[node.id]
-            handle.write(f"{x:.6f} {y:.6f} {cor[node.id]:.6f}\n")
+            x, y = runtime_xy[node.id]
+            handle.write(f"{x:.{precision}f} {y:.{precision}f} {cor[node.id]:.{precision}f}\n")
 
     with files["obc"].open("w", encoding="ascii", newline="\n") as handle:
         handle.write(f"OBC Node Number = {len(all_open_nodes)}\n")
@@ -840,7 +851,7 @@ def write_fvcom_dat(
                 )
 
     files["sig"].write_text(
-        sigma_text(levels=sigma_levels, sigma_type=sigma_type),
+        sigma_config,
         encoding="ascii",
         newline="\n",
     )
@@ -876,9 +887,9 @@ def write_fvcom_dat(
         "coriolis_mode": coriolis_mode,
         "latitude_deg": latitude_deg,
         "mesh_coordinate_crs": source_crs,
-        "output_grid_crs": target_crs,
+        "output_grid_crs": "EPSG:4326" if spherical else target_crs,
         "coordinate_transform": coordinate_transform,
-        "horizontal_units": "m",
+        "horizontal_units": "degrees" if spherical else "m",
         "coriolis_latitude_min_deg": min(cor.values()),
         "coriolis_latitude_max_deg": max(cor.values()),
         "sponge_mode": sponge_mode,
@@ -889,7 +900,7 @@ def write_fvcom_dat(
             "sha256": sha256_file(sponge_profile_path) if sponge_profile_path else None,
             "attempt_id": attempt_id,
         },
-        "sigma": {"levels": sigma_levels, "type": sigma_type.upper()},
+        "sigma": {"levels": sigma_levels, "type": sigma_type.upper(), **sigma_options},
         "grid_contract": {
             "path": str(grid_contract_path) if grid_contract_path else None,
             "sha256": grid_contract_sha256,
@@ -901,6 +912,10 @@ def write_fvcom_dat(
             "Sponge values are initial calibration seeds and should be revisited after smoke-run diagnostics.",
         ],
     }
+    if spherical:
+        manifest.update(runtime_coordinates=runtime_coordinates,grid_file_units="degrees",metric_geometry_crs=target_crs)
+        manifest["metric_geometry_transform"] = manifest.pop("coordinate_transform")
+        manifest["coordinate_transform"] = {"backend":"identity_geographic","source_crs":source_crs,"target_crs":"EPSG:4326"}
     manifest_path = out_path / f"{prefix}_fvcom_dat_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     manifest["manifest"] = str(manifest_path)

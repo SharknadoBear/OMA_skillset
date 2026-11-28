@@ -258,6 +258,31 @@ def main() -> int:
         assert geographic_manifest["output_grid_crs"] == "EPSG:32615"
         assert geographic_manifest["sponge_by_obc"][0]["radius_m"] > 10_000.0
 
+        spherical_out = root / "spherical"
+        options = dict(du=20, dl=10, min_constant_depth=100, ku=2, kl=2, zku=[10, 10], zkl=[5,5])
+        sphere = write_fvcom_dat(geographic, out_dir=spherical_out, prefix="sph", open_ns=1,
+                                 coriolis_mode="crs-latitude", source_crs="EPSG:4326", target_crs="EPSG:32615",
+                                 runtime_coordinates="spherical_degrees", sigma_levels=10,
+                                 sigma_type="GENERALIZED", sigma_options=options)
+        assert sphere["horizontal_units"] == "degrees" and sphere["metric_geometry_crs"] == "EPSG:32615"
+        assert sphere["sponge_by_obc"][0]["radius_m"] == geographic_manifest["sponge_by_obc"][0]["radius_m"]
+        node = geographic.sorted_nodes[0]
+        grd = (spherical_out / "sph_grd.dat").read_text().splitlines()[2 + len(geographic.elements)].split()
+        assert max(abs(float(grd[i]) - val) for i, val in [(1, node.x), (2, node.y)]) < 1e-9
+        native_text = (spherical_out / "sph_sig.dat").read_text()
+        assert "ZKU = 10.0 10.0" in native_text and "DU = 20.0" in native_text
+        for row in native_text.splitlines()[2:]:
+            key, rhs = row.split(" = ")
+            assert ("." in rhs) == (key not in {"KU","KL"}), row
+        from fvcom_sig import sigma_text
+        for bad in (dict(du=5), dict(min_constant_depth=30), dict(zku=[-1, 21]), dict(kl=8)):
+            try:
+                sigma_text(10, "GENERALIZED", **(options | bad))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"Invalid generalized sigma accepted: {bad}")
+
         invalid_path = root / "invalid_endpoint.2dm"
         invalid_path.write_text(INVALID_ENDPOINT_MESH_TEXT, encoding="ascii", newline="\n")
         invalid = parse_2dm(invalid_path)

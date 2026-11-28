@@ -5,6 +5,8 @@ description: Condense FVCOM station output and validate tidal and wind-forced el
 
 # FVCOM Tidal Validation
 
+For the regional ocean T/S workflow, fit model and observed water levels on the paired station clocks produced by the ocean validator. Run `scripts/ocean_gauge_harmonics.py --pairs gauge_pairs.csv.gz --constituents M2 S2 K1 O1 N2 K2 P1 Q1 --output gauge_harmonics.json`, extending the constituent list from the actual forcing inventory in scientific priority order. The result reports unresolved aliases and indicates the UTC phase reference at each station.
+
 Assess harmonic resolution against the fitted mean at zero frequency as well as the retained tidal constituents. In a 14-day record, the lunar monthly constituent spans about half a cycle. List it in the unresolved results. [NOAA Tidal Analysis and Prediction, section 3.3](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf)
 
 Run locally after `$kestrel-hpc` retrieves compact station output. Do not install analysis environments or plot on Kestrel.

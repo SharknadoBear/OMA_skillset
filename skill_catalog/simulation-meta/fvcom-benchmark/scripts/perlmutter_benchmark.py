@@ -22,21 +22,30 @@ def utc(value):
     return parse_datetime(value).isoformat().replace("+00:00", "Z")
 
 
-def make_cpu_plan(start):
+def make_cpu_plan(start, profile=None):
     if not start:
         raise ValueError("specify the common restart clock with --start-utc")
     first = parse_datetime(start)
-    return {
+    if profile not in (None, "regional_ocean"):
+        raise ValueError("unknown Perlmutter benchmark profile")
+    ocean = profile == "regional_ocean"
+    ranks = (128, 256) if ocean else RANKS
+    repeats = 1 if ocean else 3
+    plan = {
         "schema": "fvcom_benchmark_plan_v1", "execution_site": "perlmutter",
         "segment_simulated_hours": 24, "cores_per_node": 128,
         "simulated_start": utc(start),
         "simulated_end": (first + dt.timedelta(days=1)).isoformat().replace("+00:00", "Z"),
-        "layouts": [{"ranks": r, "nodes": math.ceil(r / 128), "repeat": 3} for r in RANKS],
+        "layouts": [{"ranks": r, "nodes": math.ceil(r / 128), "repeat": repeats} for r in ranks],
         "runs": [{"stage": f"benchmark_{r:03d}_r{k}", "ranks": r,
-                  "nodes": math.ceil(r / 128), "repeat": k} for k in range(1, 4) for r in RANKS],
+                  "nodes": math.ceil(r / 128), "repeat": k} for k in range(1, repeats+1) for r in ranks],
         "selection": "Shortest median FVCOM srun elapsed among layouts within 15 percent of minimum median allocation node-hours",
         "allocation_cost_tolerance": 0.15, "renderer": "fvcom-run-control lake-attempt",
     }
+    if ocean:
+        plan.update(profile=profile, selection="Least allocation node-hours per completed model day",
+                    allocation_cost_tolerance=0., renderer="fvcom-run-control ocean-attempt")
+    return plan
 
 
 def read(path):
@@ -57,7 +66,7 @@ def require(condition, reason):
 
 
 def check_plan(plan):
-    require(plan == make_cpu_plan(plan["simulated_start"]), "inconsistent Perlmutter benchmark plan")
+    require(plan == make_cpu_plan(plan["simulated_start"], plan.get("profile")), "inconsistent Perlmutter benchmark plan")
 
 
 def collect_cpu(plan_path, attempt_dir, submission_path, launch_path, sacct_path, stdout_path, restart_path, terminal_path):
@@ -65,6 +74,27 @@ def collect_cpu(plan_path, attempt_dir, submission_path, launch_path, sacct_path
     check_plan(plan)
     attempt_path = attempt_dir / "attempt_manifest.json"
     attempt = read(attempt_path)
+    is_ocean = plan.get("profile") == "regional_ocean"
+    extra_checks = []
+    if is_ocean:
+        require(attempt.get("schema") == "fvcom_ocean_attempt_v1" and attempt["stage"] == "benchmark",
+                "regional ocean layout requires an ocean benchmark attempt")
+        case_path = attempt_dir / "case.json"
+        case_hash = sha256(case_path)
+        case = read(case_path)
+        require(case_hash == attempt["case_sha256"]
+                and all(attempt.get(k) == v for k,v in case.items())
+                and attempt["name"] == "attempt_" + attempt["label"] + "_" + case_hash[:16],
+                "ocean attempt does not match its frozen case")
+        # The launch path, script and rank allocation differ between layouts.
+        # Scientific identity is checked through the original case and runtime hashes.
+        extra_checks = [(case_hash, "case.json")]
+        attempt = {**attempt, "remote_run": attempt["remote_directory"],
+                   "run_namelist_sha256": attempt["namelist_sha256"],
+                   "build_binding_sha256": attempt["binding_sha256"],
+                   "files": {name: item["sha256"] for name,item in attempt["inputs"].items()},
+                   "stage": {"name":attempt["label"], "ranks":attempt["mpi_ranks"],
+                             "start_utc":attempt["start_utc"], "end_utc":attempt["end_utc"]}}
     spec = attempt["stage"]
     target = next((r for r in plan["runs"] if r["stage"] == spec["name"]), None)
     require(target is not None, "attempt is outside the frozen benchmark plan")
@@ -72,9 +102,12 @@ def collect_cpu(plan_path, attempt_dir, submission_path, launch_path, sacct_path
     require(attempt["site"] == "perlmutter" and attempt["mpi_ranks"] == spec["ranks"] == ranks
             and attempt["nodes"] == nodes and attempt["name"] == attempt_dir.name,
             "attempt layout or directory differs from the frozen slot")
-    require(re.fullmatch("attempt_" + target["stage"] + r"_\d{4}", attempt["name"]), "invalid frozen attempt name")
+    if not is_ocean:
+        require(re.fullmatch("attempt_" + target["stage"] + r"_\d{4}", attempt["name"]), "invalid frozen attempt name")
     sub, launch, terminal = map(read, (submission_path, launch_path, terminal_path))
     job = str(sub["job_id"])
+    if is_ocean:
+        require(launch.get("case_sha256") == case_hash, "launch does not identify the frozen ocean case")
     require(job.isdecimal() and sub["account"] == attempt["account"] and sub["workdir"] == attempt["remote_run"]
             and sub["script"] == sub["workdir"] + "/job.sbatch"
             and sub["script_sha256"] == attempt["job_sha256"] == sha256(attempt_dir / "job.sbatch"),
@@ -100,6 +133,7 @@ def collect_cpu(plan_path, attempt_dir, submission_path, launch_path, sacct_path
             and initial["sha256"] == files[namelist_value(nml, "STARTUP_FILE")],
             "selected restart receipt differs from the frozen input")
     checks = [(h, "input/" + k) for k, h in sorted(files.items())]
+    checks.extend(extra_checks)
     checks += [(attempt["run_namelist_sha256"], namelists[0].name),
                (attempt["executable_sha256"], attempt["executable"])]
     checks_path = attempt_dir / "runtime_checksums.sha256"
@@ -198,9 +232,11 @@ def resume_cpu(plan, records, plan_file_sha256=None):
 
 def analyze_cpu(plan, records, plan_file_sha256=None):
     complete = audited_slots(plan, records, plan_file_sha256)
-    require(len(complete) == 9, "nine verified unique benchmark replicates are required before selection")
+    expected = len(plan["runs"])
+    message = "nine verified unique benchmark replicates" if expected == 9 else f"{expected} verified benchmark runs"
+    require(len(complete) == expected, message+" are required before selection")
     layouts = []
-    for ranks in RANKS:
+    for ranks in (layout["ranks"] for layout in plan["layouts"]):
         rows = [r for r in records if r["ranks"] == ranks]
         nodes = rows[0]["nodes"]
         elapsed = median(r["model_step_seconds"] for r in rows)
@@ -216,12 +252,13 @@ def analyze_cpu(plan, records, plan_file_sha256=None):
                             peak_memory_bytes_per_task_max=max(rss) if all(v is not None for v in rss) else None,
                             seconds_per_internal_iteration_median=elapsed/rows[0]["fvcom_iterations"]))
     least = min(x["charged_node_hours_median"] for x in layouts)
-    eligible = [x for x in layouts if x["charged_node_hours_median"] <= least * 1.15 + 1e-12]
+    ceiling = least * (1 + plan["allocation_cost_tolerance"])
+    eligible = [x for x in layouts if x["charged_node_hours_median"] <= ceiling + 1e-12]
     winner = min(eligible, key=lambda x:(x["model_step_seconds_median"],x["charged_node_hours_median"],x["ranks"]))
     return dict(schema="fvcom_benchmark_summary_v1", execution_site="perlmutter", status="verified",
-                eligible_run_count=9, layouts=layouts, selection=plan["selection"],
+                eligible_run_count=expected, layouts=layouts, selection=plan["selection"],
                 production_layout={"ranks":winner["ranks"],"nodes":winner["nodes"]},
-                eligible_cost_ceiling_node_hours=least*1.15,
+                eligible_cost_ceiling_node_hours=ceiling,
                 records_sha256=inputs_digest(sorted(records,key=lambda r:r["stage"])),
                 job_ids={stage:row["job_id"] for stage,row in complete.items()},
                 lineage={k:records[0][k] for k in LINEAGE})

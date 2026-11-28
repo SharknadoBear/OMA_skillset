@@ -1,9 +1,15 @@
 ---
 name: fvcom-namelist-configuration
-description: Render and validate native FVCOM 4.3.1 namelists for tide, wind, river, and freshwater baroclinic studies. Bind station outputs, startup state, forcing files, and stage clocks to the frozen executable's template.
+description: Render and validate native FVCOM 4.3.1 namelists for marine barotropic cases and freshwater or saline baroclinic studies. Bind station outputs, startup state, forcing files and stage clocks to the frozen executable's template.
 ---
 
 # FVCOM Namelist Configuration
+
+For a saline ocean stage, run `python scripts/fvcom_namelist.py ocean --template NATIVE_BLANK --case CASE --start START_UTC --end END_UTC --extstep DTE --isplit ISPLIT --startup IC.nc --wind WIND.nc --bulk HEAT.nc --pressure MSLP.nc --rain RAIN.nc --nesting NEST.nc --station STATION.dat --output CASE_run.nml`. The default output intervals are three hours for history, six minutes for stations and one day for restarts. Set `--continuation` to resume the native turbulence state. Use `--initial-geometry` on the reviewed mesh to generate a native restart template and `--stratified-rest` with a horizontally uniform physical-depth T/S hotstart to measure spurious slope currents. The marine renderer binds spherical sigma-level pressure gradients, DENS3, both active tracers and type-3 current nesting. [Native marine configuration](../fvcom-build/references/saline_ocean.md)
+
+To compare unforced perimeter treatments, add `--closed-coast` to the rest rendering and materialize the `stratified_rest_closed` stage. This treats every exterior edge as solid. Use `--rest-stations --station NAME.dat --station-interval SECONDS` to record selected native nodes for either rest control.
+
+To test the same type-3 boundary update as a forced run under resting conditions, render `--stratified-rest --rest-nesting STATIC_RIBBON.nc` and select Run Control stage `nested_stratified_rest`. Bind the evaluated native ribbon alongside its mesh, active tracer hotstart and exact executable. Verify every supported clock has zero elevation and currents, unchanged density-consistent T/S at the correct physical depths, and the tested active ribbon weights. Use the native scalar ledger to distinguish physical boundary transport from the following nesting update.
 
 For `paper_barotropic`, use the pinned FVCOM_MP source selected by the simulation
 profile. Its flume and grid-edge extensions are required by this configuration;

@@ -1,11 +1,15 @@
 ---
 name: fvcom-boundary-ts-forcing
-description: Build and validate FVCOM open-boundary temperature and salinity forcing from sigma-ready profiles, daily GLORYS temperature/salinity, or three-hourly HYCOM salinity with a frozen native temperature companion. Audit wet donor connectivity, physical layer depths, source clocks, missing values and native boundary order.
+description: Build and validate FVCOM T/S boundaries and spherical type-3 nesting from supported GLORYS or HYCOM sources. Use for wet-connected physical-depth remapping, ocean parent temperature, salinity, horizontal currents and sea level, signed transport and bounded endpoint audits.
 ---
 
 # FVCOM Boundary Temperature/Salinity Forcing
 
 Use the native writer for a sigma-ready time series. For a geographic mesh with uniform native sigma, the optional ocean remapper prepares such a series from an audited external source. Fetch GLORYS or HYCOM through its source connector. Select and document the ocean source for each experiment. [Ocean remapping](references/ocean_remapping.md)
+
+## Spherical three-dimensional parent and type-3 nesting
+
+Use the wet-ocean profile and type-3 entry points for a regional spherical child with active temperature, salinity and currents. Follow [the deep ocean parent contract](references/deep_ocean.md) for exact ordering, time and datum assumptions and a runnable example. Supply physically active parent elevation and depth-resolved east/north velocities. A combined native reader experiment verifies the actual executable, dimensions, weights and forcing switches.
 
 ## Core rules
 

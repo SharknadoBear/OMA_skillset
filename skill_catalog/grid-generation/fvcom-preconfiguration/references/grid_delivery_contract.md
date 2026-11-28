@@ -31,15 +31,26 @@ SHA-256.
 }
 ```
 
-`coordinate_crs` describes the x/y values serialized in the source 2DM;
-`horizontal_crs` is the projected-metric CRS written to FVCOM DAT files.
-They may be identical when a 2DM is already metric.
+`mesh.coordinate_crs` describes the source 2DM. `mesh.horizontal_crs` and
+`mesh.horizontal_units` describe the projected metric geometry used for
+edge lengths and sponge distances. The default runtime convention,
+`"runtime_coordinates": "projected_meters"`, writes those projected coordinates.
+Use `"runtime_coordinates": "spherical_degrees"` with EPSG:4326 source nodes
+and a spherical FVCOM executable. GRD, DEP and COR then carry longitude and
+latitude in degrees. The manifest records both frames. The sponge radius
+retains metre units. Set the native namelist's GRID_FILE_UNITS to degrees.
 
 Every node list must exactly equal its SMS nodestring, including orientation
-and order. Different OBCs may not share nodes. The source mesh may serialize
-geographic longitude/latitude, but `horizontal_crs` and every output x/y value
-must be projected meters; geographic degrees are never accepted as metric
-FVCOM `_grd.dat` output.
+and order. Different OBCs may not share nodes. A closed ocean perimeter uses
+`"cyclic": true` and lists every boundary node once. For a GENERALIZED
+vertical grid, `sigma` accepts `levels` (interfaces), `type`, `du`, `dl`,
+`min_constant_depth`, `ku`, `kl`, `zku`, and `zkl`. Thicknesses and
+transition depth use metres. The middle layers must have positive thickness.
+The pinned FVCOM text scanner identifies a real RHS by a literal decimal
+point, including in exponent notation. The writer preserves that marker for
+every scalar and thickness vector. Each cap can have zero layers or 2–150
+layers. The native vector reader rejects a single entry. A physical header
+record must fit its 400-character input buffer.
 
 An attempt override uses `fvcom_sponge_profile_v1`:
 

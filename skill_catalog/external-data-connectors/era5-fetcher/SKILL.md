@@ -9,6 +9,8 @@ Acquire the standard CDS 0.25-degree atmospheric grid with server-side regional 
 
 ## Workflow
 
+For SST-dependent regional ocean heat exchange, select `ocean_bulk_weather` with `wind_10m` and `mean_sea_level_pressure`. The bulk product includes 2 m temperature and dewpoint, local surface pressure, downwelling radiation and precipitation. A separate one-hour `land_sea_mask` request on the identical grid supplies marine donor support.
+
 1. Read [request_contract.md](references/request_contract.md). Prepare a separate `.venv-era5` using Python 3.11.9 and [requirements-lock.txt](references/requirements-lock.txt), the complete locally tested runtime. [requirements.txt](references/requirements.txt) lists the principal dependencies. Then run `check-runtime`.
 2. Write an `era5_request_v1` with hourly UTC endpoints, **start inclusive and end exclusive**, and either a geographic bbox or an EPSG:4326 ADCIRC fort.14. Mesh paths resolve relative to the request JSON. Default to one source-cell halo.
 3. Run `plan`. Inspect the area, requested hours, monthly chunks, estimated storage and free-space gate. This is a requested-time inventory, not proof of archive availability.

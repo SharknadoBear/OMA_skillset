@@ -19,6 +19,8 @@ Read every fort.14 node, require ordered IDs 1..NP and declared `crs=EPSG:4326`,
 
 ## Planning and restart
 
+The optional `ocean_bulk_weather` product supplies instantaneous `t2m,d2m` in K and `sp` in Pa, hourly end-anchored `ssrd,strd` in J/m² and `tp` in m. Use `sp` for thermodynamics and `msl` for the free-surface pressure gradient. Request guard hours when downstream interpolation reconstructs a continuous history of the hourly interval means. A `land_sea_mask` snapshot returns the land fraction `lsm` on the same ERA5 lattice.
+
 The plan includes a normalized request, mesh hash/bounds where applicable, request hash, CDS area in north/west/south/east order, exact requested hour count, monthly chunks and their exact API selections, lattice shape, approximate uncompressed float32 bytes, conservative total storage allowance and free-space gate. It does not claim the server currently has every hour. Plans have a deterministic identity hash excluding observational fields such as free space and creation time.
 
 Split at calendar-month boundaries and at partial first/last days to avoid unintended hours from CDS's day/time Cartesian selection. A complete 2011–2025 request has 180 chunks and 131,496 hours. Execution submits one chunk at a time. CDS request-size errors bisect the time interval and record child chunks. One-hour indivisible size failures stop.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 
@@ -14,12 +15,22 @@ def parse_float_list(value: str | None) -> list[float]:
     return [float(item) for item in value.replace(",", " ").split()]
 
 
+def native_real(value: float) -> str:
+    """SCAN_FILE's GET_VALUE recognizes real data by a literal decimal point."""
+    if not math.isfinite(value):
+        raise ValueError("FVCOM sigma real values must be finite")
+    mantissa, separator, exponent = repr(float(value)).partition("e")
+    if "." not in mantissa:
+        mantissa += ".0"
+    return mantissa + separator + exponent
+
+
 def sigma_text(
     levels: int,
     sigma_type: str,
     sigma_power: float = 1.0,
-    du: float = 1.0,
-    dl: float = 1.0,
+    du: float | None = None,
+    dl: float | None = None,
     min_constant_depth: float = 5.9,
     ku: int = 0,
     kl: int = 0,
@@ -38,31 +49,46 @@ def sigma_text(
     ]
 
     if kind == "GEOMETRIC":
-        lines.append(f"SIGMA POWER = {sigma_power}")
+        lines.append(f"SIGMA POWER = {native_real(sigma_power)}")
     elif kind == "TANH":
-        lines.extend([f"DU = {du}", f"DL = {dl}"])
+        du = 1.0 if du is None else du
+        dl = 1.0 if dl is None else dl
+        lines.extend([f"DU = {native_real(du)}", f"DL = {native_real(dl)}"])
     elif kind == "GENERALIZED":
         zku = zku or []
         zkl = zkl or []
         if ku < 0 or kl < 0:
             raise ValueError("KU and KL must be non-negative")
-        if ku and len(zku) != ku:
+        if any(n == 1 or n > 150 for n in (ku,kl)):
+            raise ValueError("The native SCAN_FILE FVEC reader accepts 2–150 fixed layers per cap or zero")
+        if len(zku) != ku:
             raise ValueError("ZKU length must equal KU")
-        if kl and len(zkl) != kl:
+        if len(zkl) != kl:
             raise ValueError("ZKL length must equal KL")
+        du = sum(zku) if du is None else du
+        dl = sum(zkl) if dl is None else dl
+        if (ku + kl >= levels - 1 or not math.isfinite(min_constant_depth)
+                or min_constant_depth <= du + dl):
+            raise ValueError("GENERALIZED requires positive middle thickness at its transition depth")
+        if any(not math.isfinite(v) or v <= 0 for v in [*zku, *zkl]):
+            raise ValueError("GENERALIZED fixed layer thicknesses must be positive and finite")
+        if not (math.isclose(sum(zku), du) and math.isclose(sum(zkl), dl)):
+            raise ValueError("GENERALIZED DU and DL must equal their respective layer thickness sums")
         lines.extend(
             [
-                f"DU = {du}",
-                f"DL = {dl}",
-                f"MIN CONSTANT DEPTH = {min_constant_depth}",
+                f"DU = {native_real(du)}",
+                f"DL = {native_real(dl)}",
+                f"MIN CONSTANT DEPTH = {native_real(min_constant_depth)}",
                 f"KU = {ku}",
                 f"KL = {kl}",
             ]
         )
         if ku:
-            lines.append("ZKU = " + " ".join(f"{value:g}" for value in zku))
+            lines.append("ZKU = " + " ".join(native_real(value) for value in zku))
         if kl:
-            lines.append("ZKL = " + " ".join(f"{value:g}" for value in zkl))
+            lines.append("ZKL = " + " ".join(native_real(value) for value in zkl))
+        if any(len(line) > 400 for line in lines):
+            raise ValueError("GENERALIZED sigma header exceeds native SCAN_FILE physical record width (400)")
     elif kind == "USER":
         lines.append("! USER sigma requires sigma_level_user.inp in INPUT_DIR.")
 
@@ -75,8 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--levels", type=int, default=10, help="NUMBER OF SIGMA LEVELS")
     parser.add_argument("--type", default="UNIFORM", choices=sorted(SIGMA_TYPES), help="Sigma coordinate type")
     parser.add_argument("--sigma-power", type=float, default=1.0)
-    parser.add_argument("--du", type=float, default=1.0)
-    parser.add_argument("--dl", type=float, default=1.0)
+    parser.add_argument("--du", type=float)
+    parser.add_argument("--dl", type=float)
     parser.add_argument("--min-constant-depth", type=float, default=5.9)
     parser.add_argument("--ku", type=int, default=0)
     parser.add_argument("--kl", type=int, default=0)
