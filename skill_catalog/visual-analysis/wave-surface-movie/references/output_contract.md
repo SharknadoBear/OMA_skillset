@@ -25,7 +25,7 @@ Read elevation/masks in source-chunk-aligned temporal slabs. Use a temporary sca
 
 Cache identity includes source file size/mtime, geometry/clock fingerprints, variable mappings, statistics window, source-manifest identity and processing source hash. Recompute when identity changes. Manifest-provided full-file SHA-256 values are recorded as expected hashes, not falsely reported as reverified when only scalar variables were read.
 
-## Rendering and outputs
+## CPU diagnostic rendering and outputs
 
 - Render actual metre elevations with a fixed camera (30 degrees elevation, -120 degrees azimuth), fixed axis limits, fixed symmetric 99th-percentile anomaly color limits and a fixed blue-to-white palette. A flat sea uses a 1 cm fallback range.
 - Use explicit conservative quadrilateral faces at the requested stride. Do not invoke implicit additional 50-by-50 surface downsampling.
@@ -36,9 +36,13 @@ Cache identity includes source file size/mtime, geometry/clock fingerprints, var
 
 Outputs are the GIF, a midpoint PNG, compact climate NetCDF and JSON report. The report records source identities, variables and units, clock selection, mask/area coverage, metric methods, fixed rendering settings, source/rendered frame hashes, output checksums, runtime/memory and temporary cleanup.
 
+## Ocean rendering
+
+The optional OpenGL path is described in [ocean_rendering.md](ocean_rendering.md). It uses the same full-window climate, native conservative triangles and smooth normals, with a perspective camera and reflective water material. Its colors are illustrative illumination, not elevation-anomaly values. The default vertical scale is 1x. Optional fine-ripple normals change lighting only, remain off by default, and are labeled cosmetic when enabled. They do not alter geometry, elevations, velocities or wave climate.
+
 ## Runtime
 
-Python 3.11+ with NumPy, SciPy, netCDF4, Matplotlib and Pillow. Headless CPU rendering uses Agg; there is no GPU, Blender, ffmpeg or web-service requirement.
+Python 3.11+ with NumPy, SciPy, netCDF4, Matplotlib and Pillow. The CPU diagnostic path uses Agg. The ocean path additionally uses ModernGL/OpenGL 3.3 and imageio-ffmpeg for MP4; it requires no Blender, CUDA or web service.
 
 References:
 

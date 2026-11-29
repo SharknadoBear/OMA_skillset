@@ -1,4 +1,4 @@
 interface:
   display_name: "Wave Surface Movie"
-  short_description: "Render phase-resolved wave surfaces as 3D GIFs"
-  default_prompt: "Use $wave-surface-movie to render a bounded wave-surface GIF with full-window wave-climate annotations."
+  short_description: "Render ocean-lit wave GIFs and MP4 movies"
+  default_prompt: "Use $wave-surface-movie to render an ocean-surface movie with verified wave geometry, timing and full-window climate annotations."
