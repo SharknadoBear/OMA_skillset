@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageSequence
 from scipy.ndimage import distance_transform_edt
 
 from wave_surface_movie import clock_label, digest, face_indices, values, write_json
+from ocean_topview import TopView
 
 
 VERTEX = '''#version 330
@@ -188,7 +189,7 @@ def annotate(image, *, elapsed, offset, summary, fps, dt, exaggeration, view, ti
 def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail',
                  vertical_exaggeration=1., title='PHASE-RESOLVED OCEAN SURFACE',
                  start_frame=0, frames=None, mp4=True, water_color=None, sun_strength=.08,
-                 material_ripples=0., palette='blue-green'):
+                 material_ripples=0., palette='blue-green', top_view=True):
     import moderngl
     started = time.monotonic()
     scene, output = Path(scene).resolve(), Path(output).resolve()
@@ -222,6 +223,7 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
             raise ValueError('Prepare a verified wave_ocean_scene_v1 first')
         x, y = values(nc['x']), values(nc['y'])
         wet = np.asarray(nc['wet'][:], dtype=bool)
+        mean = values(nc['mean_eta']) if top_view else None
         summary = json.loads(nc.climate_json)
         times_all = values(nc['time'])
         offset, datum = float(nc.model_time_offset_s), str(nc.vertical_datum)
@@ -247,6 +249,11 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
     x = x-horizontal_origin[0]
     y = y-horizontal_origin[1]
     camera = camera_for(x, y, wet, width/height, view)
+    sidebar_width = max(240, 2*round(width*5/24)) if top_view else 0
+    output_width = width+sidebar_width
+    sidebar = TopView(x=x+horizontal_origin[0], y=y+horizontal_origin[1], wet=wet,
+        mean=mean, clip=eta, camera=camera, main_width=width, height=height,
+        width=sidebar_width) if top_view else None
     faces = face_indices(wet, 1)
     quads = faces[:, :, 0]*len(x)+faces[:, :, 1]
     triangles = np.concatenate((quads[:, [0, 1, 2]], quads[:, [0, 2, 3]])).astype('u4')
@@ -284,7 +291,7 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
     try:
         if mp4:
             import imageio_ffmpeg
-            writer = imageio_ffmpeg.write_frames(str(movie_partial), (width, height), fps=fps,
+            writer = imageio_ffmpeg.write_frames(str(movie_partial), (output_width, height), fps=fps,
                 codec='libx264', pix_fmt_out='yuv420p', macro_block_size=1,
                 output_params=['-crf', '18', '-preset', 'medium', '-movflags', '+faststart'])
             writer.send(None)
@@ -301,6 +308,14 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
                 fps=fps, dt=dt, exaggeration=vertical_exaggeration, view=view, title=title,
                 material_ripples=material_ripples)
             rgb.close()
+            if sidebar:
+                panel = sidebar.render(eta[k], elapsed)
+                combined = Image.new('RGB', (output_width, height))
+                combined.paste(frame, (0, 0))
+                combined.paste(panel, (width, 0))
+                frame.close()
+                panel.close()
+                frame = combined
             if writer:
                 writer.send(np.asarray(frame))
             images.append(frame)
@@ -313,7 +328,9 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
         if writer:
             writer.close()
             writer = None
-        samples = Image.new('RGB', (width, height*3))
+        if sidebar and (sidebar.source_hashes != actual_hashes or sidebar.times != times.tolist()):
+            raise ValueError('Main ocean view and top view are out of synchronization')
+        samples = Image.new('RGB', (output_width, height*3))
         for row, k in enumerate((0, len(images)//2, len(images)-1)):
             samples.paste(images[k], (0, row*height))
         quantization_palette = samples.quantize(colors=256, dither=Image.Dither.NONE)
@@ -328,7 +345,7 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
             if decoded.n_frames != len(times):
                 raise ValueError('GIF frame count changed')
             for k, frame in enumerate(ImageSequence.Iterator(decoded)):
-                if frame.info['duration'] != duration or frame.size != (width, height) or digest(frame.convert('RGB').tobytes()) != rendered_hashes[k]:
+                if frame.info['duration'] != duration or frame.size != (output_width, height) or digest(frame.convert('RGB').tobytes()) != rendered_hashes[k]:
                     raise ValueError('GIF readback differs from the rendered images')
         mp4_check = None
         if mp4:
@@ -338,7 +355,7 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
             count, errors = 0, []
             for k, data in enumerate(reader):
                 if k in (0, len(images)//2, len(images)-1):
-                    decoded = np.frombuffer(data, dtype='u1').reshape(height, width, 3)
+                    decoded = np.frombuffer(data, dtype='u1').reshape(height, output_width, 3)
                     errors.append(float(np.abs(decoded.astype(float)-np.asarray(images[k])).mean()))
                 count += 1
             if count != len(images) or not math.isclose(metadata['fps'], fps) or max(errors) > 6:
@@ -355,6 +372,8 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
             writer.close()
         for frame in images:
             frame.close()
+        if sidebar:
+            sidebar.close()
         gif_partial.unlink(missing_ok=True)
         movie_partial.unlink(missing_ok=True)
         for resource in (mesh, index_buffer, buffer, program, framebuffer, depth_buffer, color_buffer):
@@ -374,11 +393,14 @@ def render_scene(scene, output, *, fps=10., width=960, height=640, view='detail'
         camera={k:np.asarray(v).tolist() for k, v in camera.items()}, gpu=gpu,
         horizontal_render_origin_m=[float(v) for v in horizontal_origin],
         frames=len(times), fps=fps, playback_speed=dt*fps, playback_s=len(times)/fps,
-        pixels=[width, height], rendered_triangles=len(triangles), supersampling=2,
+        pixels=[output_width, height], main_view_pixels=[width, height],
+        top_view=sidebar.report() if sidebar else dict(enabled=False),
+        rendered_triangles=len(triangles), supersampling=2,
         gif=str(output), gif_bytes=output.stat().st_size, gif_sha256=digest(output.read_bytes()),
         decoded_gif_frame_sha256=rendered_hashes, mp4=str(movie_path) if mp4 else None,
         mp4_sha256=digest(movie_path.read_bytes()) if mp4 else None, mp4_readback=mp4_check,
         wall_seconds=time.monotonic()-started, code_sha256=digest(Path(__file__).read_bytes()),
+        top_view_code_sha256=digest(Path(__file__).with_name('ocean_topview.py').read_bytes()),
         software_versions={k:version(k) for k in ('numpy', 'moderngl', 'glcontext', 'Pillow')})
     write_json(output.with_suffix('.json'), result)
     return result
@@ -402,8 +424,11 @@ def main():
     p.add_argument('--start-frame', type=int, default=0)
     p.add_argument('--frames', type=int)
     p.add_argument('--no-mp4', action='store_true')
+    p.add_argument('--no-top-view', action='store_true',
+        help='Omit the synchronized contour sidebar and camera footprint box')
     args = vars(p.parse_args())
     args['mp4'] = not args.pop('no_mp4')
+    args['top_view'] = not args.pop('no_top_view')
     result = render_scene(**args)
     print(json.dumps({k:result[k] for k in ('passed', 'gif', 'mp4', 'frames', 'wall_seconds', 'gpu')}, indent=2))
 

@@ -40,6 +40,8 @@ Outputs are the GIF, a midpoint PNG, compact climate NetCDF and JSON report. The
 
 The optional OpenGL path is described in [ocean_rendering.md](ocean_rendering.md). It uses the same full-window climate, native conservative triangles and smooth normals, with a perspective camera and reflective water material. Its colors are illustrative illumination, not elevation-anomaly values. The default vertical scale is 1x. Optional fine-ripple normals change lighting only, remain off by default, and are labeled cosmetic when enabled. They do not alter geometry, elevations, velocities or wave climate.
 
+The synchronized contour sidebar is enabled by default; --no-top-view omits it. The main and sidebar consume identical source elevation frames and times. Sidebar colors are elevation minus local full-window mean, with a fixed meter scale and conservative wet mask. A gold outline locates the main camera's mean-water footprint. The JSON records panel dimensions, synchronization hashes, scale and projected footprint. See the ocean workflow for layout and scientific details.
+
 ## Runtime
 
 Python 3.11+ with NumPy, SciPy, netCDF4, Matplotlib and Pillow. The CPU diagnostic path uses Agg. The ocean path additionally uses ModernGL/OpenGL 3.3 and imageio-ffmpeg for MP4; it requires no Blender, CUDA or web service.

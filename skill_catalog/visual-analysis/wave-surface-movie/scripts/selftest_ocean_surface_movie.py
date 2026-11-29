@@ -12,6 +12,7 @@ from ocean_surface_movie import mesh_normals, render_scene, unit
 from prepare_ocean_scene import prepare_scene
 from selftest_wave_surface_movie import analyze, fixture, rejects
 from wave_surface_movie import SurfaceSource, digest, save_climate, write_json
+from ocean_topview import visible_footprint
 
 
 def main():
@@ -56,6 +57,24 @@ def main():
         assert first['gif_sha256'] != styled['gif_sha256']
         assert first['frames'] == styled['frames'] == 9
         assert first['mp4_readback']['frames'] == 9
+        assert first['pixels'] == [720, 320] and first['main_view_pixels'] == [480, 320]
+        for movie in (first, styled):
+            sidebar = movie['top_view']
+            assert sidebar['enabled']
+            assert sidebar['source_frame_sha256'] == movie['source_frame_sha256']
+            assert sidebar['frame_times_s'] == movie['frame_times_s']
+            expected = [digest(np.ascontiguousarray(frame-climate['mean']).tobytes()) for frame in original[8:17]]
+            assert sidebar['anomaly_frame_sha256'] == expected
+            assert len(set(sidebar['anomaly_frame_sha256'])) > 1
+            corners = visible_footprint(movie['camera']['matrix'], 480, 320)
+            homogeneous = np.column_stack((corners, np.zeros(4), np.ones(4)))
+            projected = np.asarray(movie['camera']['matrix']) @ homogeneous.T
+            ndc = (projected[:2]/projected[3]).T
+            assert np.allclose(ndc, [[-1,-.775],[1,-.775],[1,.6875],[-1,.6875]])
+        assert first['top_view']['color_limits_m'] == styled['top_view']['color_limits_m']
+        standalone = render_scene(scene, root/'standalone.gif', width=480, height=320,
+            view='overview', top_view=False, frames=2, mp4=False)
+        assert standalone['pixels'] == [480,320] and not standalone['top_view']['enabled']
         assert first['playback_speed'] == styled['playback_speed'] == 5
         assert not first['material_displaces_geometry'] and not styled['material_displaces_geometry']
         with Dataset(scene, 'r+') as nc:
@@ -63,7 +82,9 @@ def main():
         rejects(lambda: render_scene(scene, root/'tampered.gif', width=480, height=320, view='overview'))
         result = dict(passed=True, tests=['Native clip/time preservation', 'Wrong analysis identity rejection',
             'Analytic plane normals', 'GIF all-frame readback', 'MP4 frame/clock/pixel readback',
-            'Color/exaggeration/material preserve climate and source hashes', 'Tampered elevation rejection'],
+            'Color/exaggeration/material preserve climate and source hashes', 'Tampered elevation rejection',
+            'Same source frame and clock in both panels', 'Top-view anomaly values and fixed scale',
+            'Camera footprint round-trip projection', 'Optional standalone layout'],
             gpu=first['gpu'])
     if args.output:
         write_json(Path(args.output), result)

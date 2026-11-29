@@ -1,6 +1,6 @@
 ---
 name: wave-surface-movie
-description: Render ocean-lit GIF/MP4 movies or diagnostic 3D plots from phase-resolving free-surface elevation on projected rectilinear NetCDF grids. Use for stochastic wave visualization, blue-green water materials, timing and domain Hm0/Tp annotations. Preserve native waves and masks; label display exaggeration and optional cosmetic ripple lighting. Not for velocity fields, layer interfaces or unstructured meshes.
+description: Render ocean-lit GIF/MP4 movies with synchronized top-view elevation contours and a camera-footprint locator, or diagnostic 3D plots, from phase-resolving free-surface elevation on projected rectilinear NetCDF grids. Use for stochastic wave visualization, water materials, timing and domain Hm0/Tp annotations. Preserve native waves and masks; label display exaggeration and optional cosmetic ripple lighting. Not for velocity fields, layer interfaces or unstructured meshes.
 ---
 
 # Wave Surface Movie
@@ -13,7 +13,7 @@ Turn a saved elevation cube into an ocean-surface movie. Work from existing resu
 2. Choose a bounded physical-time clip and a longer representative statistics window. Keep every selected native time step; 10 fps gives 5x playback for 0.5-second records.
 3. Choose the renderer. For natural ocean appearance use the OpenGL path below: smooth normals, sky reflection, sunlight and a blue-green or deep-blue palette. Use the CPU diagnostic renderer when axes and elevation-anomaly colors are needed.
 4. For remote results use the applicable HPC skill and a small compute allocation for scalar preparation. Transfer a compact scene for local GPU rendering, or render diagnostics near the data. Avoid whole velocity-file transfers.
-5. Check the decoded movies, first/middle/last appearance, masks and annotated clocks. Report actual time, memory and file size.
+5. Check the decoded movies, first/middle/last appearance, masks and annotated clocks. Confirm the main view and top-view panel use identical source frames and times, and that the gold locator encloses the main camera's mean-water footprint. Report actual time, memory and file size.
 
 ## Ocean appearance
 
@@ -28,7 +28,7 @@ python scripts/ocean_surface_movie.py --scene /case/visualization/surface_scene.
   --palette blue-green --view detail --output /project/visualization/ocean.gif
 ~~~
 
-The ocean renderer defaults to native geometry, true vertical scale, no cosmetic ripples, a detail view and GIF plus MP4 output. Prefer MP4 for subtle reflection gradients. Offer --view overview when domain coverage matters. A modest labeled --vertical-exaggeration 4 can help show long swells. --material-ripples 0.018 adds explicitly labeled optical texture; it never displaces the modeled surface or enters wave statistics.
+The ocean renderer defaults to native geometry, true vertical scale, no cosmetic ripples, a detail view and GIF plus MP4 output. A synchronized contour sidebar shows the full domain with a gold camera-footprint box; --no-top-view omits it. The sidebar uses actual elevation anomalies with a fixed meter scale, independently of the ocean material and display exaggeration. Prefer MP4 for subtle reflection gradients. Offer --view overview when domain coverage matters. A modest labeled --vertical-exaggeration 4 can help show long swells. --material-ripples 0.018 adds explicitly labeled optical texture; it never displaces the modeled surface or enters wave statistics.
 
 ## CPU diagnostic view
 

@@ -1,4 +1,4 @@
 interface:
   display_name: "Wave Surface Movie"
-  short_description: "Render ocean-lit wave GIFs and MP4 movies"
-  default_prompt: "Use $wave-surface-movie to render an ocean-surface movie with verified wave geometry, timing and full-window climate annotations."
+  short_description: "Render ocean movies with synchronized contour maps"
+  default_prompt: "Use $wave-surface-movie to render an ocean-surface movie with synchronized top-view elevation contours, a camera-footprint box, timing and full-window climate annotations."

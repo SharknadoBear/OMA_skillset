@@ -51,7 +51,8 @@ FVCOM workflow development is paused through the end of 2026 as OMA shifts its f
   validation, and `fvcom-velocity-tracer-movie` offline HTML current shading
   and finite-age particle trails with independent visual-speed controls and offline snapshot GIF export, plus
   [wave-surface-movie](skill_catalog/visual-analysis/wave-surface-movie/SKILL.md)
-  for diagnostic 3D GIFs and GPU-lit ocean GIF/MP4 movies with simulation clocks and
+  for diagnostic 3D GIFs and GPU-lit ocean GIF/MP4 movies with synchronized contour maps,
+  camera-footprint locators, simulation clocks and
   wave-height and peak-period statistics calculated on the native grid, and
   staged scientific-analysis work.
 
