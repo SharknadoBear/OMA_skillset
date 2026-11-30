@@ -17,6 +17,10 @@ Read [simulation request contract](references/simulation_request_v1.md) before i
 
 For `barotropic_tide`, read the [fixed agent workspace contract](references/barotropic_agent_layout.md) before initialization or delegation. The caller supplies the project root; this skill owns the structure beneath `agents/`. Experiment matrix names belong outside the project, not in this contract.
 
+For a regional model reference, select the matching [NOAA operational model connector](references/noaa_model_sources.md) and use `scripts/noaa_reference.py` to invoke its native workflow. Inventory the requested period and variables before selecting a reference or a compatible initialization source. Keep comparisons against observations separately identified.
+
+For a general barotropic river request, select measured USGS discharge or modeled GloFAS v4 discharge for a reviewed river reach. Pass the source identity to the river writer and stage its verified NetCDF and namelist. See the [river workflow](references/barotropic_tide_river.md). The [configuration and skill inventory](references/configuration_inventory.md) lists the roles by task.
+
 ## paper_barotropic profile
 
 For an explicit `paper_barotropic` request, use `mode: barotropic_tide` with
@@ -64,9 +68,9 @@ global hooks or polling daemons. This rule also applies to `paper_barotropic`.
 - `baroclinic-temperature-wind-river`: use the [Lake Superior baroclinic workflow](references/lake_superior_baroclinic.md) for the native NOAA lake geometry, a dated three-dimensional initialization, freshwater surface and river budgets, spin-up sensitivity, Perlmutter benchmarking and a summer hindcast.
 
 - `barotropic_tide`: prepare, stabilize, benchmark, run, and validate a tide-only FVCOM case.
-- `barotropic-tide-river`: add observed volume discharge to the three-dimensional barotropic tide workflow. Follow [river preparation and validation](references/barotropic_tide_river.md) for the source, mesh, configuration, and experiment-specific gates. The optional `columbia_river_pair` profile selects a matched control and treatment with a short cold-start schedule.
+- `barotropic-tide-river`: add observed or modeled river discharge to the three-dimensional barotropic tide workflow. Follow [river preparation and validation](references/barotropic_tide_river.md) for the source, mesh, configuration, and experiment-specific gates. The optional `columbia_river_pair` profile selects a matched control and treatment with a short cold-start schedule.
 - `barotropic-tide-wind`: drive a three-dimensional barotropic case with tides, surface wind stress, absolute atmospheric pressure, offshore sea-level anomalies and open-boundary inverse-barometer response. Follow the [wind workflow](references/barotropic_tide_wind.md), including the matched Columbia profile.
-- `barotropic-tide-wind-river`: combine the complete wind and ocean-boundary forcing with observed river inflow. The [combined workflow](references/barotropic_tide_wind_river.md) defines the four-member Columbia comparison.
+- `barotropic-tide-wind-river`: combine the complete wind and ocean-boundary forcing with observed or GloFAS river inflow. The [combined workflow](references/barotropic_tide_wind_river.md) defines the four-member Columbia comparison.
 - `benchmark`: use a verified restart and matching 24-hour segments to compare layouts on the selected site. Report speed, node-hours and field differences at the same model times.
 
 Default new projects to `Workspace/fvcom-simulation/<case_id>` and their Kestrel mirror to `/scratch/yhuang168/FVCOM_Simulation/<case_id>`. Preserve explicit project roots and existing archives. Use the internal project layout in the request contract. Attempts are immutable; resume a complete stage or create the next numbered attempt.

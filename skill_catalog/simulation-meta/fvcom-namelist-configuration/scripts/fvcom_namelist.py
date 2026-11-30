@@ -181,8 +181,11 @@ def river_settings(river: Mapping[str, Any]) -> Dict[str, str]:
 
 def verify_staged_river(river: Mapping[str, Any], request: Mapping[str, Any],
                         parsed: Mapping[str, Mapping[str, str]], input_root: Path) -> Dict[str, str]:
-    for key in ("provider", "station_id", "parameter_code"):
-        if river["source"].get(key) != request["river"][key]:
+    identity = ("station_id", "parameter_code")
+    if request["river"]["provider"] == "glofas":
+        identity = ("reach_id", "latitude", "longitude")
+    for key in ("provider", *identity):
+        if key not in request["river"] or river["source"].get(key) != request["river"][key]:
             raise ConfigError(f"river source {key} differs from the request")
     files = {
         "river_namelist": (Path(river["files"]["namelist"]["path"]).name, river["files"]["namelist"]["sha256"]),

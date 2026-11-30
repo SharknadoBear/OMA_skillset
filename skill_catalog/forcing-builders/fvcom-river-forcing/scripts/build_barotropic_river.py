@@ -1,7 +1,6 @@
 """Build and independently reopen node-distributed, volume-only FVCOM river forcing."""
 import argparse
 import csv
-import hashlib
 import json
 import math
 import tempfile
@@ -14,14 +13,8 @@ import numpy as np
 
 from fvcom_writer import write_river_nc, write_river_nml
 from grid_utils import datetime64_to_mjd, read_obc_nodes_dat
-
-
-def digest(path):
-    h = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+import glofas_discharge
+from glofas_discharge import file_hash as digest
 
 
 def load(path):
@@ -41,6 +34,8 @@ def stamp(value):
 
 def series_window(manifest_path, start, end, step):
     manifest = load(manifest_path)
+    if manifest.get("schema") == glofas_discharge.SCHEMA:
+        return glofas_discharge.series(manifest, manifest_path.parent, start, end, step)
     if manifest.get("schema") != "usgs_continuous_discharge_v1" or manifest.get("units") != "m3/s":
         raise ValueError("expected a verified USGS discharge series in m3/s")
     products = {key: manifest_path.parent / manifest[key]["path"] for key in ("raw", "series")}
@@ -73,12 +68,12 @@ def series_window(manifest_path, start, end, step):
     return grid, np.interp(grid, times, q), integrated, manifest
 
 
-def source_nodes(mapping, mesh, depths, ocean):
+def source_nodes(mapping, mesh, depths, ocean, distance_key="gauge_to_cutoff_km"):
     if mapping["mesh_sha256"] != digest(mesh) or mapping["obc_sha256"] != digest(ocean):
         raise ValueError("mapping grid or ocean boundary hash differs from submitted inputs")
-    separation = mapping["gauge_to_cutoff_km"]
+    separation = mapping.get(distance_key, math.nan)
     if not mapping["cutoff_description"].strip() or not math.isfinite(separation) or separation < 0:
-        raise ValueError("document the upstream cutoff and gauge separation")
+        raise ValueError("document the upstream cutoff and source separation")
     floor = float(mapping["wet_depth_floor_m"])
     if not math.isfinite(floor) or floor < 0:
         raise ValueError("invalid wet depth floor")
@@ -170,7 +165,20 @@ def build(source, mapping_path, grid_path, depth_path, obc_path, start, end, ste
         raise FileExistsError(f"choose a new output directory: {output}")
     seconds, q, expected_volume, manifest = series_window(source, start, end, step)
     mapping = load(mapping_path)
-    nodes = source_nodes(mapping, grid_path, depth_path, obc_path)
+    if manifest.get("schema") == glofas_discharge.SCHEMA:
+        if mapping.get("reach_id") != manifest["reach_id"] or "source_to_cutoff_km" not in mapping:
+            raise ValueError("GloFAS mapping must bind the source reach_id and source_to_cutoff_km")
+        provenance = {key: manifest[key] for key in ("reach_id", "latitude", "longitude", "reach_evidence", "files")}
+        provenance.update(provider="glofas", variable="dis24", time_support="preceding 24-hour mean",
+                          reconstruction="volume-conserving one-hour linear shoulders; subdaily flow unresolved")
+        distance_key = "source_to_cutoff_km"
+    else:
+        provenance = {"provider": "usgs", "station_id": manifest["site"].removeprefix("USGS-"),
+                      "parameter_code": manifest["parameter_code"], "series_sha256": manifest["series"]["sha256"],
+                      "approval_counts": manifest["approval_counts"]}
+        distance_key = "gauge_to_cutoff_km"
+    provenance["source_manifest_sha256"] = digest(source)
+    nodes = source_nodes(mapping, grid_path, depth_path, obc_path, distance_key)
     names = [n["name"] for n in nodes]
     distributed = q[:, None] * np.array([n["weight"] for n in nodes])
     temperature = np.full(len(nodes),20.)
@@ -215,10 +223,8 @@ def build(source, mapping_path, grid_path, depth_path, obc_path, start, end, ste
             "river_number": len(nodes), "nodes": nodes, "start_utc": stamp(start), "end_utc": stamp(end),
             "cadence_seconds": step, "records": len(seconds), "mesh_sha256": digest(grid_path),
             "obc_sha256": digest(obc_path), "depth_sha256": digest(depth_path), "mapping_sha256": digest(mapping_path),
-            "cutoff_description": mapping["cutoff_description"], "gauge_to_cutoff_km": mapping["gauge_to_cutoff_km"],
-            "source": {"provider": "usgs", "station_id": manifest["site"].removeprefix("USGS-"),
-                       "parameter_code": manifest["parameter_code"], "source_manifest_sha256": digest(source),
-                       "series_sha256": manifest["series"]["sha256"], "approval_counts": manifest["approval_counts"]},
+            "cutoff_description": mapping["cutoff_description"], distance_key: mapping[distance_key],
+            "source": provenance,
             "files": {k: {"path": f.name, "sha256": digest(f)} for k, f in [("netcdf", nc), ("namelist", nml)]},
             "checks": {"max_discharge_error_m3s": float(np.max(np.abs(q - received))),
                        "source_volume_m3": expected_volume, "written_volume_m3": written_volume,

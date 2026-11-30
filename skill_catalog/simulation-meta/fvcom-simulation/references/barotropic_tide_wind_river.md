@@ -1,6 +1,6 @@
 # Barotropic tide, wind and river discharge
 
-Use `mode: barotropic-tide-wind-river` to combine a prescribed tide, atmospheric surface stress and pressure, offshore sea-level variability, boundary inverse-barometer response, and observed freshwater volume inflow. This is a three-dimensional barotropic experiment with inactive temperature and salinity dynamics. Apply the [wind forcing checks](barotropic_tide_wind.md) and the [river forcing checks](barotropic_tide_river.md) to the same staged namelist and runtime directory.
+Use `mode: barotropic-tide-wind-river` to combine a prescribed tide, atmospheric surface stress and pressure, offshore sea-level variability, boundary inverse-barometer response, and observed or GloFAS freshwater volume inflow. This is a three-dimensional barotropic experiment with inactive temperature and salinity dynamics. Apply the [wind forcing checks](barotropic_tide_wind.md) and the [river forcing checks](barotropic_tide_river.md) to the same staged namelist and runtime directory.
 
 ## Prepare the four Columbia members
 

@@ -61,6 +61,14 @@ def is_cold_pair_stage(request: dict[str, Any]) -> bool:
 def validate_river_source(request: dict[str, Any]) -> None:
     source = request.get("river")
     if has_river(request):
+        if isinstance(source, dict) and source.get("provider") == "glofas":
+            if not isinstance(source.get("reach_id"), str) or not source["reach_id"].strip():
+                raise ValueError("GloFAS river requires a reviewed reach_id")
+            for key, limit in (("latitude", 90), ("longitude", 180)):
+                value = source.get(key)
+                if type(value) not in (int, float) or not -limit <= value <= limit:
+                    raise ValueError(f"GloFAS river requires a valid cell {key}")
+            return
         if not isinstance(source, dict) or not all(
             isinstance(source.get(key), str) and source[key].strip()
             for key in ("provider", "station_id", "parameter_code")

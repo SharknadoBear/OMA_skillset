@@ -84,6 +84,27 @@ def main():
             run(verify, 0)
             run(["validate", "--namelist", nml], 2)
             assert fn.load_json(out / "configuration_manifest.json")["hashes"]["river_manifest_sha256"] == fn.sha256(manifest_path)
+        reach = {"provider": "glofas", "reach_id": "upstream", "latitude": 46., "longitude": -123.}
+        generic = {"mode": fn.RIVER_MODE, "case_id": "estuary", "river": reach,
+                   "physics": {"formulation": "three_dimensional_barotropic"},
+                   "period": {"analysis_start": "2025-04-01T00:00:00Z",
+                              "analysis_end": "2025-04-15T00:00:00Z", "spinup_days": 3}}
+        fn.write_json(req, generic)
+        fn.write_json(manifest_path, dict(manifest, source=reach))
+        generic_out = root / "glofas"
+        values, _ = fn.configuration_values(generic, dict(bindings, river_manifest=str(manifest_path)),
+                                            numeric, "smoke")
+        blank.write_text(template(values))
+        run(["render", "--request", req, "--bindings", bindfile, "--numerics", nums,
+             "--stage", "smoke", "--artifact-root", generic_out, "--stations", stations,
+             "--input-root", inputs, "--blank-template", blank, "--preconfiguration-manifest", pre], 0)
+        check = ["validate", "--namelist", generic_out / "estuary_smoke_run.nml", "--request", req,
+                 "--river-manifest", manifest_path, "--input-root", inputs]
+        run(check, 0)
+        fn.write_json(req, dict(generic, river=dict(reach, longitude=-124.)))
+        run(check, 2)
+        fn.write_json(req, request)
+        fn.write_json(manifest_path, manifest)
         for name in ("rivers.nc", "rivers.nml", BINDINGS["grid_file"], BINDINGS["depth_file"], BINDINGS["obc_file"]):
             path = inputs / name
             original = path.read_bytes()

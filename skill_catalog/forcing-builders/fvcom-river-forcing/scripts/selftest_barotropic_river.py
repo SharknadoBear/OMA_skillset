@@ -9,6 +9,7 @@ import netCDF4
 import numpy as np
 
 from build_barotropic_river import build, digest, second
+from glofas_discharge import bind, series
 
 
 class RiverTest(unittest.TestCase):
@@ -65,6 +66,44 @@ class RiverTest(unittest.TestCase):
             ds.createVariable("siglev","f4",("siglev","node"))[:]=np.tile([[0],[-.25],[-1]],(1,6))
             ds.createVariable("temp","f4",("time","siglay","node"))[:]=[[[5,6,7,8,9,10],[9,10,11,12,13,14]]]
         return path
+
+    def test_glofas_daily_volume_and_reach_binding(self):
+        raw = self.root / "daily.nc"
+        with netCDF4.Dataset(raw, "w") as ds:
+            for name, coords in (("longitude", [-124., -123.]), ("valid_time", [1., 2., 3.]), ("latitude", [46.])):
+                ds.createDimension(name, len(coords))
+                ds.createVariable(name, "f8", (name,))[:] = coords
+            ds["valid_time"].units = "days since 2025-03-29 00:00:00"
+            q = ds.createVariable("dis24", "f4", ("longitude", "valid_time", "latitude"))
+            q.units = "m**3 s**-1"
+            q[0, :, 0] = [200., 200., 200.]
+            q[1, :, 0] = [0., 90., 15.]
+        source = self.root / "glofas.json"
+        bind([raw], "east", "reviewed outlet map", 46., -123., source)
+        manifest = json.loads(source.read_text())
+        self.mapping.pop("gauge_to_cutoff_km")
+        self.mapping.update(reach_id="east", source_to_cutoff_km=1.5)
+        mapping = self.root / "mapping.json"
+        mapping.write_text(json.dumps(self.mapping))
+        result = build(source, mapping, self.mesh, self.dep, self.obc, self.start,
+                       self.start+3*86400, 360, self.root / "product")
+        self.assertEqual(result["source"]["provider"], "glofas")
+        self.assertEqual(result["source"]["files"][0]["sha256"], digest(raw))
+        with netCDF4.Dataset(self.root / "product/river.nc") as ds:
+            total = ds["river_flux"][:].astype(float).sum(axis=1)
+            means = ((total[:-1] + total[1:]) * 0.5).reshape(3, -1).mean(axis=1)
+            np.testing.assert_allclose(means, [0., 90., 15.], rtol=2e-7)
+        with self.assertRaisesRegex(ValueError, "missing GloFAS day"):
+            series(manifest, self.root, self.start-86400, self.start+86400, 360)
+        self.mapping["reach_id"] = "wrong"
+        mapping.write_text(json.dumps(self.mapping))
+        with self.assertRaisesRegex(ValueError, "reach_id"):
+            build(source, mapping, self.mesh, self.dep, self.obc, self.start,
+                  self.start+86400, 360, self.root / "bad")
+        with netCDF4.Dataset(raw, "a") as ds:
+            ds["dis24"][1, 1, 0] = 10.
+        with self.assertRaisesRegex(ValueError, "hash mismatch"):
+            series(manifest, self.root, self.start, self.start+86400, 360)
 
     def test_freshwater_uses_zero_salt_and_depth_weighted_startup(self):
         path=self.make_startup()

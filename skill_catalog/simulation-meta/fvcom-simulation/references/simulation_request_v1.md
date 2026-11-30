@@ -16,7 +16,7 @@ physics:
   temperature_c: optional number
   salinity_psu: optional number
   sigma_levels: 10 # ten interfaces, nine layers; legacy sigma_layers also counts levels
-river: # required for both river-bearing modes
+river: # example for barotropic river modes; provider-specific alternative below
   provider: usgs
   station_id: "14246900"
   parameter_code: "72137"
@@ -42,6 +42,8 @@ benchmark: # optional explicit override of the exploratory default
   extend: false
   production_objective: fastest # or pareto_knee, least_node_hour
 ```
+
+An ordinary `barotropic-tide-river` or `barotropic-tide-wind-river` request can instead specify `river: {provider: glofas, reach_id: RIVER_REACH, latitude: CELL_LAT, longitude: CELL_LON}`. Supply numeric cell-center coordinates. The river specialist binds the cell to an identified catchment and the grid worker's inflow cutoff. Named gauge-based experiments retain their prescribed gauges. When ancillary modeled fields are requested, name the NOAA system, purpose, variable, period and locations in the science request; follow the [source selection guide](noaa_model_sources.md).
 
 Dates must be UTC and analysis end is exclusive. Defaults for an unspecified Galveston test are analysis `[2025-04-01T00:00:00Z, 2025-05-01T00:00:00Z)`, seven spin-up days, a forcing start of `2025-03-25T00:00:00Z`, and six-minute forcing/station cadence.
 

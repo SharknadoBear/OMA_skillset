@@ -1,11 +1,11 @@
 ---
 name: fvcom-river-forcing
-description: Build and verify observed, node-distributed barotropic FVCOM river forcing, analytical Delaware P0-P7 river scenarios, FVCOM river NetCDF/NML, and optional sediment or microplastic inputs.
+description: Build and verify USGS or GloFAS node-distributed barotropic FVCOM river forcing, analytical Delaware P0-P7 river scenarios, FVCOM river NetCDF/NML, and optional sediment or microplastic inputs.
 ---
 
 # FVCOM River Forcing
 
-Use the observed-discharge workflow for `barotropic-tide-river`. The Delaware
+Use the USGS or GloFAS discharge workflow for `barotropic-tide-river`. The Delaware
 helpers below also support analytical and tracer studies.
 
 ## Signed freshwater edges in a baroclinic lake
@@ -20,6 +20,16 @@ to `edge` and use a reader that applies prescribed temperature to incoming
 water and local layer temperature to withdrawals. The outlet file carries a
 finite zero placeholder. The ready manifest records the source hashes, native
 face endpoints, per-gauge volumes, distribution factors and all three clocks.
+
+## GloFAS river inflow
+
+For ordinary river-enabled barotropic studies, use `glofas-data-fetcher` to retrieve consolidated v4 LISFLOOD historical `dis24` for the catchment and interval. Inventory and extract the NetCDF members. The last requested flow day requires the following midnight's valid time. Include neighboring days when available. Identify an exact cell on the contributing river from routing or catchment evidence; record outlet distance, intervening tributaries and drainage-area mismatch. Regional averages do not represent a river discharge.
+
+```sh
+python scripts/glofas_discharge.py --netcdf discharge.nc --reach-id upstream-cutoff --latitude 59.025 --longitude -135.525 --reach-evidence "See the reviewed reach and catchment map in reach.json" --output source_manifest.json
+```
+
+Replace the example cell with the reviewed coordinates. Supply the same `reach_id` and `source_to_cutoff_km` in the grid mapping. Run the same builder and stage audit as below using that source manifest. The writer reads one cell, verifies source hashes, and preserves each preceding UTC day's volume. Linear one-hour transitions between daily values are reconstruction conventions. Disclose the absence of measured subdaily variation. The two fixed Columbia comparisons prescribe their original USGS gauge.
 
 ## Observed barotropic inflow
 
